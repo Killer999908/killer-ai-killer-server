@@ -1,0 +1,17 @@
+[Unit]
+Description=Killer MCP security tools (port 8000)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@/.openclaw
+ExecStart="@VENV_PYTHON@" "@ROOT@/.openclaw/killer_mcp.py"
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

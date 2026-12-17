@@ -1,0 +1,17 @@
+[Unit]
+Description=Killer control panel (port 18789)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@/.openclaw
+ExecStart="@PYTHON@" "@ROOT@/.openclaw/killer_ui.py"
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

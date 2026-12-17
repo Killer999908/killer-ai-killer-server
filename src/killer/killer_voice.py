@@ -93,6 +93,86 @@ def wav_bytes(
     return out.getvalue()
 
 
+_SPEECH_STOP = threading.Event()
+_WAKE_WORDS = ("hey killer", "ok killer", "killer")
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split text into speakable sentence chunks for low-latency streaming TTS."""
+    chunks = [c.strip() for c in re.split(r"(?<=[.!?।])\s+", (text or "").strip()) if c.strip()]
+    return chunks or ([text.strip()] if (text or "").strip() else [])
+
+
+def interrupt_speech() -> None:
+    """Barge-in hook: immediately stop active TTS playback."""
+    _SPEECH_STOP.set()
+    try:
+        import sounddevice as sd
+
+        sd.stop()
+    except Exception:
+        pass
+
+
+def energy_vad(samples: np.ndarray, threshold: float = 0.015) -> bool:
+    """Simple RMS energy voice-activity detector for barge-in / mic gating."""
+    if samples.size == 0:
+        return False
+    rms = float(np.sqrt(np.mean(np.square(samples.astype(np.float32)))))
+    return rms >= threshold
+
+
+def matches_wake_word(transcript: str, wake_words: tuple[str, ...] = _WAKE_WORDS) -> tuple[bool, str]:
+    """Check if transcript contains a wake word and return (matched, stripped_command)."""
+    low = (transcript or "").strip().lower()
+    for w in wake_words:
+        if low == w:
+            return True, ""
+        if low.startswith(w + " ") or low.startswith(w + ","):
+            cmd = transcript.strip()[len(w) :].lstrip(" ,:!-")
+            return True, cmd
+    return False, ""
+
+
+def speak_streamed(text: str, voice: str | None = None) -> bool:
+    """Synthesize and play text sentence-by-sentence, supporting barge-in via interrupt_speech()."""
+    _SPEECH_STOP.clear()
+    sentences = split_sentences(text)
+    if not sentences:
+        return True
+
+    try:
+        import sounddevice as sd
+    except ImportError:
+        sd = None
+
+    for sentence in sentences:
+        if _SPEECH_STOP.is_set():
+            return False
+        try:
+            audio, sr = synth(sentence, voice=voice)
+            if _SPEECH_STOP.is_set():
+                return False
+            if sd is not None:
+                sd.play(audio, sr)
+                while sd.get_stream().active:
+                    if _SPEECH_STOP.is_set():
+                        sd.stop()
+                        return False
+                    threading.Event().wait(0.05)
+                continue
+        except Exception:
+            pass
+        # Offline fallback via voice/tts.py
+        try:
+            from voice.tts import speak as offline_speak
+
+            offline_speak(sentence)
+        except Exception:
+            pass
+    return not _SPEECH_STOP.is_set()
+
+
 if __name__ == "__main__":
     import sys
 

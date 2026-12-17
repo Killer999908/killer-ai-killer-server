@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Killer log rotation
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=killer-logrotate.service
+
+[Install]
+WantedBy=timers.target

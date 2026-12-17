@@ -106,6 +106,7 @@ EXPECTED_TOOLS = {
     "system_monitor",
     "process_manage",
     "screen_capture",
+    "screen_analyze",
     "clipboard_manage",
     "app_launch",
     # web_intel.py
@@ -122,6 +123,9 @@ EXPECTED_TOOLS = {
     "net_diag",
     # task_planner.py
     "plan_manage",
+    "lesson_manage",
+    # multi_agent_solve.py
+    "multi_agent_solve",
 }
 
 

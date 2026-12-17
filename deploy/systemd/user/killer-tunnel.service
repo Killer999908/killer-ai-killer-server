@@ -1,0 +1,16 @@
+[Unit]
+Description=Killer public HTTPS tunnel (localhost.run)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ssh -T -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R 80:localhost:18789 nokey@localhost.run
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+StandardOutput=append:@HOME@/.openclaw/tunnel.log
+StandardError=append:@HOME@/.openclaw/tunnel.log
+
+[Install]
+WantedBy=default.target

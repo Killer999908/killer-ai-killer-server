@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import killer.tools.code_intel as _code_intel
+import killer.tools.multi_agent_solve as _multi_agent_solve
 import killer.tools.net_intel as _net_intel
 import killer.tools.system_control as _system_control
 import killer.tools.task_planner as _task_planner
@@ -18,7 +19,14 @@ from killer.core.registry import ToolRegistry
 
 @pytest.fixture(autouse=True)
 def _ensure_registered():
-    for mod in (_system_control, _web_intel, _code_intel, _net_intel, _task_planner):
+    for mod in (
+        _system_control,
+        _web_intel,
+        _code_intel,
+        _net_intel,
+        _task_planner,
+        _multi_agent_solve,
+    ):
         importlib.reload(mod)
 
 
@@ -97,3 +105,49 @@ def test_youtube_id_extraction():
     assert _extract_youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
     assert _extract_youtube_id("https://youtu.be/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
     assert _extract_youtube_id("https://www.youtube.com/shorts/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+
+
+def test_lesson_manage_and_proactive_watcher(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+    lm = ToolRegistry.create("lesson_manage")
+    rec = lm.execute(
+        action="record",
+        topic="ollama",
+        lesson="Use /api/chat for tool calling instead of /api/generate",
+    )
+    assert rec.success
+
+    recalled = lm.execute(action="recall", topic="ollama")
+    assert recalled.success
+    data = json.loads(recalled.content)
+    assert data["count"] == 1
+    assert "/api/chat" in data["lessons"][0]["lesson"]
+
+    from killer.daemon.proactive_watcher import ProactiveWatcher
+
+    watcher = ProactiveWatcher(cpu_threshold=0.0)
+    alerts = watcher.check_once()
+    assert any(a["type"] == "system_cpu" for a in alerts)
+
+
+def test_voice_streaming_and_wake_word():
+    import numpy as np
+    from killer.killer_voice import energy_vad, matches_wake_word, split_sentences
+
+    assert split_sentences("Hello sir. All systems nominal! Ready?") == [
+        "Hello sir.",
+        "All systems nominal!",
+        "Ready?",
+    ]
+    matched, cmd = matches_wake_word("Hey Killer check system status")
+    assert matched and cmd == "check system status"
+    assert not energy_vad(np.zeros(100, dtype=np.float32))
+    assert energy_vad(np.ones(100, dtype=np.float32) * 0.5)
+
+
+def test_vision_and_multi_agent_registered():
+    sa = ToolRegistry.create("screen_analyze")
+    assert sa.spec.name == "screen_analyze"
+    ma = ToolRegistry.create("multi_agent_solve")
+    assert ma.spec.name == "multi_agent_solve"
+    assert not ma.execute(prompt="").success

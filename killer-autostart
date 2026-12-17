@@ -2,6 +2,7 @@
 # Starts everything the Killer AI assistant needs, then opens the HUD.
 # Safe to run more than once.
 set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="$HOME/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 export DISPLAY="${DISPLAY:-:0.0}"
 export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
@@ -18,9 +19,9 @@ if [ -f "$HOME/.openjarvis/cloud-keys.env" ]; then
     set +a
 fi
 
-# 1) K.I.L.L.E.R. stack (tmux sessions + keepalive), if not paused
+# 1) K.I.L.L.E.R. stack (systemd user services, or tmux fallback), if not paused
 if [ ! -e "$HOME/.openclaw/PAUSED" ]; then
-    "$HOME/bin/killer-start" >> "$LOG" 2>&1 &
+    "$ROOT/killer-start" >> "$LOG" 2>&1 &
 fi
 
 # 2) OmniRoute free-model router on 127.0.0.1:20128

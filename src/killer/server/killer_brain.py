@@ -445,6 +445,7 @@ _ADVANCED_TOOL_NAMES = (
     "system_monitor",
     "process_manage",
     "screen_capture",
+    "screen_analyze",
     "clipboard_manage",
     "app_launch",
     "web_scrape",
@@ -457,6 +458,8 @@ _ADVANCED_TOOL_NAMES = (
     "file_find",
     "net_diag",
     "plan_manage",
+    "lesson_manage",
+    "multi_agent_solve",
 )
 _UNTRUSTED_ADVANCED_TOOLS = {
     "web_scrape",
@@ -508,32 +511,25 @@ def persona(text: str) -> str:
     return OmniRouteEngine._persona(text)
 
 
-def _local(messages: list[dict[str, Any]], heavy: bool = False) -> dict[str, Any]:
-    # Build a prompt from the conversation (Ollama /api/generate takes a single prompt)
-    prompt_parts = []
-    for m in messages:
-        if m.get("role") == "tool":
-            continue
-        role = m.get("role", "user")
-        content = m.get("content", "")
-        prompt_parts.append(f"{role}: {content}")
-    prompt = "\n".join(prompt_parts)
-    # Determine the user's message for model selection
+def _local(
+    messages: list[dict[str, Any]],
+    heavy: bool = False,
+    conv: str = "local",
+    max_tool_rounds: int = 6,
+) -> dict[str, Any]:
+    """Run local Ollama inference via /api/chat with full tool-calling support."""
     user_msg = next(
         (m.get("content") for m in reversed(messages) if m.get("role") == "user"),
         "",
     )
     if not isinstance(user_msg, str):
         user_msg = ""
-    # Auto-select the best model for this query
-    model = _select_model_for_query(user_msg)
-    # Verify the selected model is available in Ollama; fall back if not
+
+    model = _select_model_for_query(user_msg, heavy=heavy)
     try:
-        import httpx as _httpx
-        _r = _httpx.get(f"{LOCAL_URL}/api/tags", timeout=5)
+        _r = httpx.get(f"{LOCAL_URL}/api/tags", timeout=5)
         available = [m["name"] for m in _r.json().get("models", [])]
         if model not in available:
-            # Try partial match
             partial = [m for m in available if model.split(":")[0] in m]
             if partial:
                 model = partial[0]
@@ -541,17 +537,52 @@ def _local(messages: list[dict[str, Any]], heavy: bool = False) -> dict[str, Any
                 model = available[0]
     except Exception:
         pass
-    r = httpx.post(
-        f"{LOCAL_URL}/api/generate",
-        json={
+
+    chat_msgs: list[dict[str, Any]] = [
+        {"role": m.get("role", "user"), "content": m.get("content") or ""}
+        for m in messages
+        if m.get("role") in ("system", "user", "assistant", "tool")
+    ]
+    tools = _tools()
+
+    for _ in range(max_tool_rounds):
+        payload: dict[str, Any] = {
             "model": model,
-            "prompt": prompt,
+            "messages": chat_msgs,
             "stream": False,
-        },
-        timeout=120,
-    )
-    r.raise_for_status()
-    return {"role": "assistant", "content": r.json().get("response", "")}
+        }
+        if tools:
+            payload["tools"] = tools
+
+        r = httpx.post(f"{LOCAL_URL}/api/chat", json=payload, timeout=120)
+        if r.status_code == 400 and tools:
+            # Model doesn't support native tool calling; retry without tools
+            tools = []
+            payload.pop("tools", None)
+            r = httpx.post(f"{LOCAL_URL}/api/chat", json=payload, timeout=120)
+        r.raise_for_status()
+
+        msg = r.json().get("message") or {}
+        tool_calls = msg.get("tool_calls") or []
+        if not tool_calls:
+            return {"role": "assistant", "content": msg.get("content", "")}
+
+        chat_msgs.append(msg)
+        for tc in tool_calls:
+            fn = tc.get("function") or {}
+            tname = str(fn.get("name", ""))
+            raw_args = fn.get("arguments") or {}
+            if isinstance(raw_args, str):
+                try:
+                    targs = json.loads(raw_args)
+                except Exception:
+                    targs = {}
+            else:
+                targs = dict(raw_args)
+            result = _run_tool_raw(conv, tname, targs, user_msg)
+            chat_msgs.append({"role": "tool", "content": str(result)})
+
+    return {"role": "assistant", "content": "Completed tool execution."}
 
 
 def _online(timeout: float = 1.5) -> bool:

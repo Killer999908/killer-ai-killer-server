@@ -175,4 +175,119 @@ class PlanManageTool(BaseTool):
             return _err(f"Planner error: {exc}")
 
 
-__all__ = ["PlanManageTool"]
+@ToolRegistry.register("lesson_manage")
+class LessonManageTool(BaseTool):
+    """Record and recall closed-loop lessons learned from past successes and errors."""
+
+    tool_id = "lesson_manage"
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="lesson_manage",
+            description=(
+                "Closed-loop self-correction memory: record lessons from errors/fixes "
+                "('record') or recall relevant past lessons ('recall') before acting."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["record", "recall"],
+                        "description": "Whether to record a new lesson or recall matching ones.",
+                    },
+                    "topic": {
+                        "type": "string",
+                        "description": "Tool name, domain, or error keyword.",
+                    },
+                    "lesson": {
+                        "type": "string",
+                        "description": "What worked or what to avoid next time (for 'record').",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max lessons to return (default 5).",
+                        "default": 5,
+                    },
+                },
+                "required": ["action"],
+            },
+            category="memory",
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        action = params.get("action", "recall")
+        topic = str(params.get("topic") or "").strip()
+        limit = max(1, min(int(params.get("limit", 5)), 30))
+        cfg = get_config_dir()
+        cfg.mkdir(parents=True, exist_ok=True)
+        db = cfg / "lessons.db"
+
+        try:
+            with sqlite3.connect(str(db)) as conn:
+                conn.row_factory = sqlite3.Row
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS lessons (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        topic TEXT NOT NULL,
+                        lesson TEXT NOT NULL,
+                        created_at REAL NOT NULL
+                    )
+                    """
+                )
+                if action == "record":
+                    lesson = str(params.get("lesson") or "").strip()
+                    if not topic or not lesson:
+                        return ToolResult(
+                            tool_name="lesson_manage",
+                            content="'topic' and 'lesson' are required to record.",
+                            success=False,
+                        )
+                    cur = conn.execute(
+                        "INSERT INTO lessons (topic, lesson, created_at) VALUES (?, ?, ?)",
+                        (topic, lesson, time.time()),
+                    )
+                    conn.commit()
+                    return ToolResult(
+                        tool_name="lesson_manage",
+                        content=json.dumps({"recorded_id": cur.lastrowid, "topic": topic}),
+                        success=True,
+                    )
+
+                if action == "recall":
+                    if topic:
+                        like = f"%{topic}%"
+                        rows = conn.execute(
+                            "SELECT * FROM lessons WHERE topic LIKE ? OR lesson LIKE ? ORDER BY id DESC LIMIT ?",
+                            (like, like, limit),
+                        ).fetchall()
+                    else:
+                        rows = conn.execute(
+                            "SELECT * FROM lessons ORDER BY id DESC LIMIT ?", (limit,)
+                        ).fetchall()
+                    return ToolResult(
+                        tool_name="lesson_manage",
+                        content=json.dumps(
+                            {"count": len(rows), "lessons": [dict(r) for r in rows]},
+                            indent=2,
+                            default=str,
+                        ),
+                        success=True,
+                    )
+
+            return ToolResult(
+                tool_name="lesson_manage",
+                content=f"Unknown action: {action}",
+                success=False,
+            )
+        except Exception as exc:
+            return ToolResult(
+                tool_name="lesson_manage",
+                content=f"Lesson store error: {exc}",
+                success=False,
+            )
+
+
+__all__ = ["LessonManageTool", "PlanManageTool"]

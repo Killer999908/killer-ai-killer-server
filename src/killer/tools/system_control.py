@@ -498,10 +498,90 @@ class AppLaunchTool(BaseTool):
             return _err("app_launch", f"Failed to launch '{target}': {exc}")
 
 
+@ToolRegistry.register("screen_analyze")
+class ScreenAnalyzeTool(BaseTool):
+    """Capture the screen (or read an image) and analyze it with a local Ollama vision model."""
+
+    tool_id = "screen_analyze"
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="screen_analyze",
+            description=(
+                "Visually inspect the current desktop screen (or a given image file) "
+                "using a local Ollama vision model to read UI text, errors, or layout."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "prompt": {
+                        "type": "string",
+                        "description": "What to look for or analyze in the screen/image.",
+                        "default": "Describe what is visible on the screen, including any errors or active apps.",
+                    },
+                    "image_path": {
+                        "type": "string",
+                        "description": "Optional path to an existing image. Captures screen if omitted.",
+                    },
+                    "model": {
+                        "type": "string",
+                        "description": "Ollama vision model (default 'moondream').",
+                        "default": "moondream",
+                    },
+                },
+            },
+            category="desktop",
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        import base64
+        import httpx
+
+        prompt = str(
+            params.get("prompt")
+            or "Describe what is visible on the screen, including any errors or active apps."
+        )
+        image_path = params.get("image_path")
+        model = str(params.get("model") or "moondream")
+
+        if image_path:
+            img_file = Path(str(image_path)).expanduser()
+            if not img_file.is_file():
+                return _err("screen_analyze", f"Image file not found: {img_file}")
+        else:
+            cap = ScreenCaptureTool().execute(monitor=1)
+            if not cap.success:
+                return _err("screen_analyze", f"Screen capture failed: {cap.content}")
+            img_file = Path(json.loads(cap.content)["path"])
+
+        try:
+            b64 = base64.b64encode(img_file.read_bytes()).decode("ascii")
+            host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+            resp = httpx.post(
+                f"{host}/api/chat",
+                json={
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt, "images": [b64]}],
+                    "stream": False,
+                },
+                timeout=90.0,
+            )
+            resp.raise_for_status()
+            analysis = (resp.json().get("message") or {}).get("content", "")
+            return _ok(
+                "screen_analyze",
+                {"image_path": str(img_file), "model": model, "analysis": analysis},
+            )
+        except Exception as exc:
+            return _err("screen_analyze", f"Vision analysis failed: {exc}")
+
+
 __all__ = [
     "AppLaunchTool",
     "ClipboardManageTool",
     "ProcessManageTool",
+    "ScreenAnalyzeTool",
     "ScreenCaptureTool",
     "SystemMonitorTool",
 ]

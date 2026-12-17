@@ -55,6 +55,7 @@ _BUILTIN_TOOL_MODULES = (
     "code_intel",
     "net_intel",
     "task_planner",
+    "multi_agent_solve",
 )
 
 for _name in _BUILTIN_TOOL_MODULES:

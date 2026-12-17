@@ -1,0 +1,7 @@
+[Unit]
+Description=Rotate Killer log files over the size limit
+
+[Service]
+Type=oneshot
+ExecStart="@PYTHON@" "@ROOT@/scripts/rotate_logs.py"
+NoNewPrivileges=true
