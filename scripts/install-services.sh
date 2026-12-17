@@ -89,6 +89,37 @@ for name in names:
     print(f"installed {out}")
 PYEOF
 
+# Retire the old per-minute tmux respawner from the user crontab.
+if command -v crontab >/dev/null 2>&1 && crontab -l >/dev/null 2>&1; then
+    "$PYTHON" - "$ROOT" "$HOME" <<'PYEOF'
+import subprocess
+import sys
+from pathlib import Path
+
+root, home = sys.argv[1], sys.argv[2]
+cur = subprocess.check_output(["crontab", "-l"], text=True)
+lines = cur.splitlines()
+out, changed = [], False
+for line in lines:
+    if "tmux has-session -t killer-" in line or "killer-keepalive" in line:
+        changed = True
+        continue
+    if line.startswith("@reboot") and "killer-start" in line:
+        out.append('@reboot export PATH=%s/bin:$PATH && sleep 30 && "%s/killer-start" >/dev/null 2>&1'
+                   % (home, root))
+        changed = True
+        continue
+    out.append(line)
+if changed:
+    backup = Path(root) / ".openclaw" / "tmp" / "crontab.before-systemd.bak"
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    backup.write_text(cur, encoding="utf-8")
+    subprocess.run(["crontab", "-"], input="\n".join(out).strip() + "\n",
+                   text=True, check=True)
+    print("Removed old tmux/keepalive cron lines (backup: %s)" % backup)
+PYEOF
+fi
+
 systemctl --user daemon-reload
 systemctl --user enable --now "${UNITS[@]}"
 
