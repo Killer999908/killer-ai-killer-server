@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-DB_PATH = Path(os.environ.get("ULTRON_STUDY_DB", Path.home() / ".openjarvis" / "study.db"))
+DB_PATH = Path(os.environ.get("KILLER_STUDY_DB", Path.home() / ".openjarvis" / "study.db"))
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS study_sessions (

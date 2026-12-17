@@ -2,7 +2,7 @@
 
 Used by the desktop app, the HUD (/v1/killer/speak) and Telegram voice notes.
 ponytail: plain numpy/scipy filters (comb + doubling + ring mod), no DSP library.
-Tune with ULTRON_VOICE / ULTRON_PITCH / ULTRON_FX (0 = clean, 1 = default, 2 = heavy).
+Tune with KILLER_VOICE / KILLER_PITCH / KILLER_FX (0 = clean, 1 = default, 2 = heavy).
 """
 
 from __future__ import annotations
@@ -15,18 +15,18 @@ import threading
 
 import numpy as np
 
-VOICE = os.environ.get("ULTRON_VOICE", "en-US-ChristopherNeural")
-PITCH = os.environ.get("ULTRON_PITCH", "-12Hz")
-RATE = os.environ.get("ULTRON_RATE", "-6%")
+VOICE = os.environ.get("KILLER_VOICE", "en-US-ChristopherNeural")
+PITCH = os.environ.get("KILLER_PITCH", "-12Hz")
+RATE = os.environ.get("KILLER_RATE", "-6%")
 # Hindi (Devanagari) read by an English voice comes out mangled: it gets a Hindi voice.
-HINDI_VOICE = os.environ.get("ULTRON_HINDI_VOICE", "hi-IN-MadhurNeural")
+HINDI_VOICE = os.environ.get("KILLER_HINDI_VOICE", "hi-IN-MadhurNeural")
 
 
 def fx(audio: np.ndarray, sr: int, amount: float | None = None) -> np.ndarray:
     """Metallic resonance + a second, slightly late voice + a faint digital buzz."""
     from scipy.signal import butter, lfilter
 
-    k = float(os.environ.get("ULTRON_FX", "1")) if amount is None else amount
+    k = float(os.environ.get("KILLER_FX", "1")) if amount is None else amount
     x = audio.mean(axis=1) if audio.ndim > 1 else audio
     x = x.astype(np.float32)
     if k <= 0:

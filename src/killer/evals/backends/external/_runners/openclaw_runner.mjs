@@ -1,4 +1,4 @@
-// src/ultron/evals/backends/external/_runners/openclaw_runner.mjs
+// src/killer/evals/backends/external/_runners/openclaw_runner.mjs
 // Subprocess bridge: runs one task through OpenClaw and emits JSON.
 //
 // Invoked as:

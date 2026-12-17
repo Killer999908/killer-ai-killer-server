@@ -75,7 +75,7 @@ requests are unaffected. A privacy guard warns before any image is sent to a
 non-local engine, and the security guardrail now preserves images when it
 sanitizes a flagged prompt. Screen capture uses the built-in Windows .NET
 stack with `mss`/`Pillow` fallbacks on other platforms. Adds the
-`ULTRON_NUM_CTX` environment variable to tune the Ollama context window
+`KILLER_NUM_CTX` environment variable to tune the Ollama context window
 (default `16384`).
 
 ### Fixed
@@ -260,7 +260,7 @@ correct for editable installs). Now fires on every interactive
 command (`doctor`, `init`, `quickstart`, `model`, `agents`, `skill`,
 `memory`, `bench`, `telemetry`, `config`, `eval`, `optimize`, plus
 the original three) and uses install-detection to print the right
-upgrade command. Honors `ULTRON_NO_UPDATE_CHECK=1` and `CI=true` to
+upgrade command. Honors `KILLER_NO_UPDATE_CHECK=1` and `CI=true` to
 stay silent in automation.
 
 **Desktop app version bumped 0.1.0 → 1.0.1** across

@@ -95,7 +95,7 @@ def _read_input(prompt: str = "You> ") -> Optional[str]:
     default=False,
     help=(
         "Show the model list before chat. Bare ``killer`` already does this on a TTY "
-        "unless ULTRON_SKIP_MODEL_PICK=1."
+        "unless KILLER_SKIP_MODEL_PICK=1."
     ),
 )
 @click.option("-a", "--agent", "agent_name", default=None, help="Agent type.")
@@ -136,7 +136,7 @@ def chat(
     Model: omit ``-m`` to use ``[intelligence] model_chat`` if set, else
     ``default_model``; ``-m smart`` is the same. Use ``--pick-model`` to open the
     engine list first (bare ``killer`` does this on a TTY unless
-    ``ULTRON_SKIP_MODEL_PICK=1``).
+    ``KILLER_SKIP_MODEL_PICK=1``).
 
     Commands during chat:
       /quit, /exit  — end session

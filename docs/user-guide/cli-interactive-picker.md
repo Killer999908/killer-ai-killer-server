@@ -26,7 +26,7 @@ On a TTY (unless skipped):
 
 Skip picker:
 
-- `ULTRON_SKIP_MODEL_PICK=1`
+- `KILLER_SKIP_MODEL_PICK=1`
 - `killer chat` without bare `killer` (picker only auto-runs on bare `killer` unless `--pick-model`)
 - `killer chat --pick-model` forces the list
 
@@ -39,7 +39,7 @@ After model selection, optional prompts:
 
 Skip panel:
 
-- `ULTRON_SKIP_RUNTIME_PANEL=1`
+- `KILLER_SKIP_RUNTIME_PANEL=1`
 - `--skip-runtime-panel`
 - `--num-ctx` / `--num-gpu` (values applied directly, no prompts)
 

@@ -32,7 +32,7 @@ def test_check_and_route_enables_picker_on_tty(config_path) -> None:
 def test_check_and_route_skips_picker_with_env(
     config_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("ULTRON_SKIP_MODEL_PICK", "1")
+    monkeypatch.setenv("KILLER_SKIP_MODEL_PICK", "1")
     ctx = MagicMock()
     ctx.invoked_subcommand = None
     ctx.obj = {}

@@ -138,10 +138,10 @@ If you explicitly select an agent, the image is
 ignored and a note is printed — re-run with `--agent ""` to force direct mode.
 
 The Ollama context window can be tuned for large images or long prompts with
-the `ULTRON_NUM_CTX` environment variable (default `16384`):
+the `KILLER_NUM_CTX` environment variable (default `16384`):
 
 ```bash
-ULTRON_NUM_CTX=8192 killer ask --screen "What's on my screen?"
+KILLER_NUM_CTX=8192 killer ask --screen "What's on my screen?"
 ```
 
 !!! note "Keep vision on-device"

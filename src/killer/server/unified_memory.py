@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-DB_PATH = Path(os.environ.get("ULTRON_UNIFIED_MEM_DB", Path.home() / ".openjarvis" / "unified_mem.db"))
+DB_PATH = Path(os.environ.get("KILLER_UNIFIED_MEM_DB", Path.home() / ".openjarvis" / "unified_mem.db"))
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS memory_items (

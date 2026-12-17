@@ -19,10 +19,10 @@ from typing import Any
 
 # Default directory to index: the user's notes folder if it exists, else home.
 _DEFAULT_ROOT = os.environ.get(
-    "ULTRON_CONTEXT_ROOT",
+    "KILLER_CONTEXT_ROOT",
     str(Path.home() / "Documents"),
 )
-DB_PATH = Path(os.environ.get("ULTRON_CONTEXT_DB", Path.home() / ".openjarvis" / "context.db"))
+DB_PATH = Path(os.environ.get("KILLER_CONTEXT_DB", Path.home() / ".openjarvis" / "context.db"))
 
 # File types we index
 _TEXT_EXT = {".md", ".txt", ".py", ".js", ".ts", ".html", ".css", ".json", ".yaml", ".yml", ".toml", ".rst", ".log"}

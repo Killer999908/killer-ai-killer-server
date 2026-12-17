@@ -104,7 +104,7 @@ REAL_WORLD_MENTIONS = [
     {
         "id": "3000000000000000010",
         "author": "crypto_bro",
-        "text": "@KillerAI BUY $ULTRON COIN guaranteed 10x gains link in bio",
+        "text": "@KillerAI BUY $KILLER COIN guaranteed 10x gains link in bio",
     },
 ]
 

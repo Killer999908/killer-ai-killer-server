@@ -48,7 +48,7 @@ def _should_skip_update_check(ctx: click.Context, argv: list[str]) -> bool:
     default=False,
     help=(
         "Bare ``killer``: force interactive model list "
-        "(overrides ULTRON_SKIP_MODEL_PICK)."
+        "(overrides KILLER_SKIP_MODEL_PICK)."
     ),
 )
 @click.pass_context

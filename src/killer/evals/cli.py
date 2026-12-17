@@ -683,7 +683,7 @@ def _run_terminalbench_native(
 ) -> object:
     """Run TerminalBench V2.1 natively via terminal-bench Harness.
 
-    ``base_url`` (from ``--base-url`` / ULTRON_BACKEND_BASE_URL) targets an
+    ``base_url`` (from ``--base-url`` / KILLER_BACKEND_BASE_URL) targets an
     already-running OpenAI-compatible endpoint; when unset, the legacy local
     vLLM default (http://localhost:8000/v1) is used.
     """
@@ -789,12 +789,12 @@ def _run_single(
     base_url = (
         getattr(config, "base_url", None)
         or _metadata.get("base_url")
-        or os.environ.get("ULTRON_BACKEND_BASE_URL")
+        or os.environ.get("KILLER_BACKEND_BASE_URL")
     )
     api_key = (
         getattr(config, "api_key", None)
         or _metadata.get("api_key")
-        or os.environ.get("ULTRON_BACKEND_API_KEY")
+        or os.environ.get("KILLER_BACKEND_API_KEY")
     )
 
     # TerminalBench V2.1 native: use terminal-bench Harness directly
@@ -1217,7 +1217,7 @@ def main():
         "OpenAI-compatible endpoint for the model under eval. Required for "
         "hermes/openclaw; for killer-direct/killer-agent/terminalbench-native "
         "it bypasses engine discovery and targets this URL directly "
-        "(env: ULTRON_BACKEND_BASE_URL)."
+        "(env: KILLER_BACKEND_BASE_URL)."
     ),
 )
 @click.option(
@@ -1226,7 +1226,7 @@ def main():
     help=(
         "API key for the --base-url endpoint, sent as a Bearer token. "
         "Required for hermes/openclaw; optional for first-party backends "
-        "(env: ULTRON_BACKEND_API_KEY)."
+        "(env: KILLER_BACKEND_API_KEY)."
     ),
 )
 @click.option("-m", "--model", default=None, help="Model identifier")
@@ -1432,11 +1432,11 @@ def run(
         sheets_worksheet=sheets_worksheet,
         sheets_credentials_path=sheets_credentials_path,
         episode_mode=episode_mode,
-        base_url=base_url or os.environ.get("ULTRON_BACKEND_BASE_URL"),
-        api_key=api_key or os.environ.get("ULTRON_BACKEND_API_KEY"),
+        base_url=base_url or os.environ.get("KILLER_BACKEND_BASE_URL"),
+        api_key=api_key or os.environ.get("KILLER_BACKEND_API_KEY"),
         metadata={
-            "base_url": base_url or os.environ.get("ULTRON_BACKEND_BASE_URL"),
-            "api_key": api_key or os.environ.get("ULTRON_BACKEND_API_KEY"),
+            "base_url": base_url or os.environ.get("KILLER_BACKEND_BASE_URL"),
+            "api_key": api_key or os.environ.get("KILLER_BACKEND_API_KEY"),
         },
     )
 

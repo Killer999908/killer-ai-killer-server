@@ -38,18 +38,18 @@ import httpx
 import tomllib
 
 from killer.core.paths import get_config_dir
-from killer.server.ultron_safety import _lock, db, looks_secret
+from killer.server.killer_safety import _lock, db, looks_secret
 
 logger = logging.getLogger(__name__)
 # httpx logs every request URL at INFO; Telegram URLs contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-VISION_MODEL = os.environ.get("ULTRON_VISION_MODEL", "qwen3.5:2b")
+VISION_MODEL = os.environ.get("KILLER_VISION_MODEL", "qwen3.5:2b")
 # Loading the model takes ~17-50 s; kept loaded it answers in ~5 s. It holds
 # ~2.7 GB of the GPU's 4 GB while loaded. ponytail: "-1" (always loaded) by
-# default; set ULTRON_VISION_KEEP=30m to free the GPU for games after 30 idle minutes.
-VISION_KEEP: Any = os.environ.get("ULTRON_VISION_KEEP", "-1")
+# default; set KILLER_VISION_KEEP=30m to free the GPU for games after 30 idle minutes.
+VISION_KEEP: Any = os.environ.get("KILLER_VISION_KEEP", "-1")
 VISION_KEEP = (
     int(VISION_KEEP) if VISION_KEEP.lstrip("-").isdigit() else VISION_KEEP
 )  # Ollama wants -1 as a number
@@ -434,7 +434,7 @@ def _proactive_app_usage(now: datetime) -> None:
 
 def _scheduler() -> None:
     """Fire due reminders and the daily morning brief (checked every 15 s)."""
-    brief_at = os.environ.get("ULTRON_BRIEF_TIME", "08:00")
+    brief_at = os.environ.get("KILLER_BRIEF_TIME", "08:00")
     while True:
         try:
             with _lock, db() as con:
@@ -518,7 +518,7 @@ def _warm_vision() -> None:
                 "keep_alive": VISION_KEEP,
                 "options": {
                     "num_ctx": 8192,
-                    "num_gpu": int(os.environ.get("ULTRON_NUM_GPU", "999")),
+                    "num_gpu": int(os.environ.get("KILLER_NUM_GPU", "999")),
                 },
             },
             timeout=180,
@@ -608,7 +608,7 @@ def read_screen(question: str) -> str:
             "keep_alive": VISION_KEEP,
             "options": {
                 "num_ctx": 8192,
-                "num_gpu": int(os.environ.get("ULTRON_NUM_GPU", "999")),
+                "num_gpu": int(os.environ.get("KILLER_NUM_GPU", "999")),
             },
             "messages": [
                 {
@@ -976,7 +976,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         from killer.server import killer_brain
 
         brief: dict[str, Any] = {"date": f"{datetime.now():%A %d %B}"}
-        city = str(args.get("city") or os.environ.get("ULTRON_HOME_CITY", "")).strip()
+        city = str(args.get("city") or os.environ.get("KILLER_HOME_CITY", "")).strip()
         parts = {
             "weather": (lambda: killer_brain.get_weather(city)) if city else None,
             "email": lambda: killer_brain.check_email(3),

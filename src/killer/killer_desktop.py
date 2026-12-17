@@ -68,10 +68,10 @@ _STOP = re.compile(
     r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I
 )
 # ponytail: speech-to-text spellings of "Killer"; add more here if it misses you.
-_ULTRON = r"(killer|killers|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
-_WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", re.I)
+_KILLER = r"(killer|killers|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
+_WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _KILLER + r"\b\W*", re.I)
 _WAKE_ANY = re.compile(
-    r"\b" + _ULTRON + r"\b", re.I
+    r"\b" + _KILLER + r"\b", re.I
 )  # detection: "Killer" anywhere in the burst
 _STT_HINTS = "Killer, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
 _VIRTUAL = re.compile(
@@ -100,8 +100,8 @@ def load_env() -> None:
     """Same environment as 'Start Killer.cmd' (keys stay in memory, never logged)."""
     for k, v in {
         "OMNIROUTE_SERVER_HOST": "127.0.0.1",
-        "ULTRON_NUM_CTX": "8192",
-        "ULTRON_NUM_GPU": "999",
+        "KILLER_NUM_CTX": "8192",
+        "KILLER_NUM_GPU": "999",
         "UV_NO_SYNC": "1",
     }.items():
         os.environ.setdefault(k, v)
@@ -162,7 +162,7 @@ def _pick_port(first: int, ours, env: str) -> int:
 
 
 def _api_port() -> int:
-    return _pick_port(8000, _is_killer, "ULTRON_API_PORT")
+    return _pick_port(8000, _is_killer, "KILLER_API_PORT")
 
 
 def ensure_services() -> None:
@@ -183,7 +183,7 @@ def ensure_services() -> None:
         )
     port = _api_port()
     API = f"http://127.0.0.1:{port}"
-    HUD_PORT = _pick_port(5173, _is_hud, "ULTRON_HUD_PORT")
+    HUD_PORT = _pick_port(5173, _is_hud, "KILLER_HUD_PORT")
     HUD = f"http://localhost:{HUD_PORT}/killer"
     if (port, HUD_PORT) != (8000, 5173):
         log.info(
@@ -394,7 +394,7 @@ def _persona(text: str) -> str:
     from killer.engine.openai_compat_engines import OmniRouteEngine
 
     text = OmniRouteEngine._persona(text)
-    creator = os.environ.get("ULTRON_CREATOR", "").strip()
+    creator = os.environ.get("KILLER_CREATOR", "").strip()
     if creator:  # swapped in on this PC only, right before speaking
         text = re.sub(
             r"\bcreated by (my|your) creator\b",
@@ -507,7 +507,7 @@ class Ears:
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
         wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
         stt = WhisperModel(
-            os.environ.get("ULTRON_DESKTOP_STT", "base.en"),
+            os.environ.get("KILLER_DESKTOP_STT", "base.en"),
             device="cpu",
             compute_type="int8",
         )
@@ -644,7 +644,7 @@ class Ears:
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
         self.app.set_state("thinking")
         # beam 5 + the words Killer hears most: as fast as greedy here, fewer mishearings
-        # ("bug boundary"). For more accuracy set ULTRON_DESKTOP_STT=small (about 4x slower on CPU).
+        # ("bug boundary"). For more accuracy set KILLER_DESKTOP_STT=small (about 4x slower on CPU).
         segs, _ = stt.transcribe(
             audio,
             language="en",
@@ -696,7 +696,7 @@ def open_hud() -> None:
         # the default port, so check the page itself, not just that the port is open.
         url = HUD
         for _ in range(120):
-            env = os.environ.get("ULTRON_HUD_PORT", "")
+            env = os.environ.get("KILLER_HUD_PORT", "")
             ports = [int(env)] if env.isdigit() else range(5173, 5183)
             port = next((p for p in ports if _is_hud(p)), None)
             if port:
@@ -778,14 +778,14 @@ class Widget:
         )
         self.canvas.pack()
         self.img = self.canvas.create_image(0, 0, anchor="nw")
-        # "ULTRON" under the orb — shadow first for legibility on any wallpaper.
+        # "KILLER" under the orb — shadow first for legibility on any wallpaper.
         font = ("Segoe UI", max(10, round(self.SIZE * 0.16)), "bold")
         ty = self.SIZE + self.LABEL_H // 2
         self.canvas.create_text(
-            self.SIZE // 2 + 1, ty + 1, text="ULTRON", fill="#1a0202", font=font
+            self.SIZE // 2 + 1, ty + 1, text="KILLER", fill="#1a0202", font=font
         )
         self.canvas.create_text(
-            self.SIZE // 2, ty, text="ULTRON", fill="#ff3b2e", font=font
+            self.SIZE // 2, ty, text="KILLER", fill="#ff3b2e", font=font
         )
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)

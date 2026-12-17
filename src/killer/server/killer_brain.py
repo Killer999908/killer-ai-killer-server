@@ -29,7 +29,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from killer.server.ultron_safety import log_action, recent_actions, redact
+from killer.server.killer_safety import log_action, recent_actions, redact
 
 from killer.learning.routing.complexity import score_complexity, is_thinking_model
 from killer.learning.routing.router import HeuristicRouter, build_routing_context
@@ -1532,9 +1532,9 @@ killer_router = APIRouter()
 # Killer UI's origins are accepted, and only as JSON (forces a CORS preflight).
 # The HUD moves off 5173 when another app holds it (the desktop launcher tries
 # 5173-5182), so all of those local ports are the UI's; nothing remote is.
-# A pinned ULTRON_HUD_PORT narrows it to that one port, so another local app's
+# A pinned KILLER_HUD_PORT narrows it to that one port, so another local app's
 # UI (e.g. a dev server on 5173) can't drive Killer.
-_HUD_PORT = os.environ.get("ULTRON_HUD_PORT", "")
+_HUD_PORT = os.environ.get("KILLER_HUD_PORT", "")
 _HUD_ORIGINS = ",".join(
     f"http://{h}:{p}"
     for h in ("127.0.0.1", "localhost")
@@ -1546,7 +1546,7 @@ _HUD_ORIGINS = ",".join(
 )
 _ALLOWED_ORIGINS = {
     o.strip()
-    for o in os.environ.get("ULTRON_ALLOWED_ORIGINS", _HUD_ORIGINS).split(",")
+    for o in os.environ.get("KILLER_ALLOWED_ORIGINS", _HUD_ORIGINS).split(",")
     if o.strip()
 }
 

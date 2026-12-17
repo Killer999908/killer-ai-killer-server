@@ -133,7 +133,7 @@ class TestTtyGates:
     def test_skip_env_disables_runtime_panel(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("ULTRON_SKIP_RUNTIME_PANEL", "1")
+        monkeypatch.setenv("KILLER_SKIP_RUNTIME_PANEL", "1")
         with patch("sys.stdin.isatty", return_value=True):
             assert tty_wants_runtime_panel(False) is False
 

@@ -35,7 +35,7 @@ if ! pgrep -f "omniroute serve" >/dev/null; then
     OMNIROUTE_SERVER_HOST=127.0.0.1 setsid nohup omniroute serve > "$HOME/omniroute.log" 2>&1 &
 fi
 
-# Killer server + HUD (127.0.0.1:8001) - renamed from Ultron
+# Killer server + HUD (127.0.0.1:8001) - renamed from Killer
 if ! pgrep -f "killer serve" >/dev/null; then
     setsid nohup /home/killer/Killer/.venv/bin/python /home/killer/Killer/start_killer.py > "$HOME/killer-server.log" 2>&1 &
 fi

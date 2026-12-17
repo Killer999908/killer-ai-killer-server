@@ -7,7 +7,7 @@ use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
 const OLLAMA_PORT: u16 = 11434;
-const ULTRON_PORT: u16 = 8000;
+const KILLER_PORT: u16 = 8000;
 #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
     "uv sync --extra desktop --extra inference-cloud --extra inference-google --group desktop-native";
@@ -1020,9 +1020,9 @@ async fn verify_killer_rust_extension(
 
 fn port_owner_hint() -> String {
     if cfg!(target_os = "windows") {
-        format!("netstat -ano | findstr :{}", ULTRON_PORT)
+        format!("netstat -ano | findstr :{}", KILLER_PORT)
     } else {
-        format!("lsof -i :{}", ULTRON_PORT)
+        format!("lsof -i :{}", KILLER_PORT)
     }
 }
 
@@ -1037,12 +1037,12 @@ fn format_port_unavailable(port: u16, reason: &str) -> String {
 }
 
 fn check_killer_port_available() -> Result<(), String> {
-    match std::net::TcpListener::bind(("127.0.0.1", ULTRON_PORT)) {
+    match std::net::TcpListener::bind(("127.0.0.1", KILLER_PORT)) {
         Ok(listener) => {
             drop(listener);
             Ok(())
         }
-        Err(err) => Err(format_port_unavailable(ULTRON_PORT, &err.to_string())),
+        Err(err) => Err(format_port_unavailable(KILLER_PORT, &err.to_string())),
     }
 }
 
@@ -1389,14 +1389,14 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     //
     // TODO(#455 follow-up): validate /health response body before attaching
     // so a multi-user host can't trivially spoof us. Also accept a port
-    // override from config instead of hard-coding ULTRON_PORT.
+    // override from config instead of hard-coding KILLER_PORT.
     {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(2))
             .build()
             .unwrap();
         match client
-            .get(format!("http://127.0.0.1:{}/health", ULTRON_PORT))
+            .get(format!("http://127.0.0.1:{}/health", KILLER_PORT))
             .send()
             .await
         {
@@ -1407,7 +1407,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 // snapshot. Small sleep between to give the server room.
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 let confirm = client
-                    .get(format!("http://127.0.0.1:{}/health", ULTRON_PORT))
+                    .get(format!("http://127.0.0.1:{}/health", KILLER_PORT))
                     .send()
                     .await
                     .map(|r| r.status().is_success())
@@ -1427,7 +1427,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                             let mut s = status.lock().await;
                             s.error = Some(format!(
                                 "An API server is already running on port {}, but OpenKiller cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
-                                ULTRON_PORT,
+                                KILLER_PORT,
                             ));
                             return;
                         }
@@ -1453,7 +1453,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let mut s = status.lock().await;
                     s.phase = "ready".into();
                     s.detail =
-                        format!("Connected to existing API server on port {}.", ULTRON_PORT,);
+                        format!("Connected to existing API server on port {}.", KILLER_PORT,);
                     s.server_ready = true;
                     s.model_ready = true;
                     s.ollama_ready = true;
@@ -1467,7 +1467,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                      inference engine isn't ready (HTTP 503). If this is your \
                      `killer serve`, wait for it to finish loading and relaunch. \
                      Otherwise, stop that service or change the port.",
-                    ULTRON_PORT,
+                    KILLER_PORT,
                 ));
                 return;
             }
@@ -1480,7 +1480,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     "Port {} is already in use by another service (it answered \
                      /health with HTTP {}). Stop that service or change the \
                      OpenKiller port, then relaunch.\n\nTo identify it:\n  {}",
-                    ULTRON_PORT,
+                    KILLER_PORT,
                     resp.status(),
                     port_owner_hint(),
                 ));
@@ -1585,7 +1585,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         "killer".into(),
         "serve".into(),
         "--port".into(),
-        ULTRON_PORT.to_string(),
+        KILLER_PORT.to_string(),
     ];
     serve_argv.extend(plan.serve_args.iter().cloned());
     // If the Ollama pull fell back to a different tag than planned, serve the
@@ -1644,7 +1644,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    let server_url = format!("http://127.0.0.1:{}/health", ULTRON_PORT);
+    let server_url = format!("http://127.0.0.1:{}/health", KILLER_PORT);
     match wait_for_killer_health(&server_url, Duration::from_secs(600), &backend).await {
         KillerStartResult::Ready => {}
         KillerStartResult::ServiceUnavailable(body) => {
@@ -1655,7 +1655,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                  Check the server logs, or run 'uv run killer serve --port {}{}' \
                  from {} to see the engine error.\n\n\
                  Server response:\n{}",
-                ULTRON_PORT,
+                KILLER_PORT,
                 // Show the args actually passed (after `serve --port <port>`),
                 // including any post-fallback `--model` override.
                 match serve_argv.get(5..) {
@@ -1745,7 +1745,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 // ---------------------------------------------------------------------------
 
 fn api_base() -> String {
-    format!("http://127.0.0.1:{}", ULTRON_PORT)
+    format!("http://127.0.0.1:{}", KILLER_PORT)
 }
 
 #[tauri::command]
@@ -2022,7 +2022,7 @@ async fn run_killer_command(args: Vec<String>) -> Result<String, String> {
         .timeout(Duration::from_secs(2))
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
-    let url = format!("http://127.0.0.1:{}/health", ULTRON_PORT);
+    let url = format!("http://127.0.0.1:{}/health", KILLER_PORT);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
 
     loop {
@@ -2042,14 +2042,14 @@ async fn run_killer_command(args: Vec<String>) -> Result<String, String> {
                 // kill_on_drop defaults to false); `stop` tears it down.
                 return Ok(format!(
                     "killer serve is ready on http://127.0.0.1:{}",
-                    ULTRON_PORT
+                    KILLER_PORT
                 ));
             }
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
                 "killer serve did not become healthy on port {} within 120s.",
-                ULTRON_PORT
+                KILLER_PORT
             ));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -2383,7 +2383,7 @@ async fn reload_cloud_keys_for_owned_backend(
     status: &SharedStatus,
     keys: Vec<(String, String)>,
 ) {
-    let reload_url = format!("http://127.0.0.1:{}/v1/cloud/reload", ULTRON_PORT);
+    let reload_url = format!("http://127.0.0.1:{}/v1/cloud/reload", KILLER_PORT);
     reload_cloud_keys_for_owned_backend_at(backend, status, keys, &reload_url).await;
 }
 
@@ -3414,7 +3414,7 @@ pub fn run() {
             // Create native macOS overlay panel
             #[cfg(target_os = "macos")]
             unsafe {
-                native_overlay::create(include_str!("overlay.html"), ULTRON_PORT);
+                native_overlay::create(include_str!("overlay.html"), KILLER_PORT);
             }
 
             // Register Cmd+Shift+Space to toggle the overlay

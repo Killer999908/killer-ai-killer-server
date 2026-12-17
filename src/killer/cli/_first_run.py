@@ -6,7 +6,7 @@ the ``--from-bare-killer`` flag (which lets init suppress the
 launch-chat prompt and auto-confirm downstream questions).
 
 On an interactive terminal, bare ``killer`` opens the model picker first
-(unless ``ULTRON_SKIP_MODEL_PICK=1``). Use ``killer --pick-model`` to
+(unless ``KILLER_SKIP_MODEL_PICK=1``). Use ``killer --pick-model`` to
 force the picker even when that env is set.
 """
 
@@ -37,7 +37,7 @@ def check_and_route(ctx: click.Context) -> None:
 
     if _cfg.DEFAULT_CONFIG_PATH.exists():
         pick_bare = bool(getattr(ctx, "obj", None) and ctx.obj.get("pick_model_bare"))
-        skip = (os.environ.get("ULTRON_SKIP_MODEL_PICK", "") or "").strip().lower() in (
+        skip = (os.environ.get("KILLER_SKIP_MODEL_PICK", "") or "").strip().lower() in (
             "1",
             "true",
             "yes",

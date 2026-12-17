@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-DB_PATH = Path(os.environ.get("ULTRON_COORD_DB", Path.home() / ".openjarvis" / "coord.db"))
+DB_PATH = Path(os.environ.get("KILLER_COORD_DB", Path.home() / ".openjarvis" / "coord.db"))
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS shared_state (

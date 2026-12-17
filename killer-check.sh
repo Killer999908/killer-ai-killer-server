@@ -6,7 +6,7 @@ sec() { echo; echo "=== $1 ==="; }
 ok()  { echo "[OK]   $1"; }
 bad() { echo "[FAIL] $1"; }
 {
-echo "ULTRON REPORT  $(date)"
+echo "KILLER REPORT  $(date)"
 sec "SYSTEM"
 uname -sr; python3 --version; node -v; npm -v; uv --version 2>&1
 command -v ollama >/dev/null && ok "ollama installed ($(ollama --version 2>&1 | tail -1))" || bad "ollama not installed (optional)"
@@ -26,7 +26,7 @@ for p in 8000 20128 11434; do (ss -ltn 2>/dev/null | grep -q ":$p ") && ok "port
 pgrep -af "omniroute" | head -2 | cut -c1-120
 pgrep -af "killer serve" | head -2 | cut -c1-120
 
-sec "ULTRON SERVER"
+sec "KILLER SERVER"
 curl -s -m 5 http://127.0.0.1:8000/health && echo || bad "no /health response"
 curl -s -m 5 -o /dev/null -w "HUD /killer HTTP %{http_code}\n" http://127.0.0.1:8000/killer
 
@@ -38,10 +38,10 @@ omniroute health 2>&1 | head -15
 sec "LIVE MODEL TEST (via OmniRoute combo killer-free)"
 curl -s -m 60 http://127.0.0.1:20128/v1/chat/completions -H "Content-Type: application/json" \
  -d '{"model":"killer-free","messages":[{"role":"user","content":"Say hi in five words"}]}' | head -c 700; echo
-sec "ULTRON ASK TEST"
+sec "KILLER ASK TEST"
 timeout 90 .venv/bin/killer ask "Say hi in five words" 2>&1 | tail -8
 
-sec "ULTRON DOCTOR"
+sec "KILLER DOCTOR"
 timeout 90 .venv/bin/killer doctor 2>&1 | tail -30
 
 sec "OLLAMA"

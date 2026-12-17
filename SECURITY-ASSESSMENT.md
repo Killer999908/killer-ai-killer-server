@@ -69,7 +69,7 @@ The bug-bounty feature follows the same discipline: a **scope leash** refuses ou
 
 Scrubbed from source:
 - PostHog project key + host, Supabase project URL, you.com partner tag: blanked or removed in runtime code, `install.sh` and docs (all now default to empty / opt-in env vars).
-- Hard-coded personal defaults (author email, creator name) removed. The creator name now comes only from the user's local `cloud-keys.env` (`ULTRON_CREATOR`).
+- Hard-coded personal defaults (author email, creator name) removed. The creator name now comes only from the user's local `cloud-keys.env` (`KILLER_CREATOR`).
 - Public history starts from a single clean commit, so earlier commit metadata is not published.
 - Apache-2.0 `LICENSE` kept and `NOTICE` added (required for a public fork).
 
