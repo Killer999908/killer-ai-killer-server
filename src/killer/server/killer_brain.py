@@ -460,6 +460,7 @@ _ADVANCED_TOOL_NAMES = (
     "plan_manage",
     "lesson_manage",
     "multi_agent_solve",
+    "shell_exec",
 )
 _UNTRUSTED_ADVANCED_TOOLS = {
     "web_scrape",
@@ -790,6 +791,42 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                 }
                 return "Prepared but NOT done yet; the user must confirm."
             return result if isinstance(result, str) else json.dumps(result)
+        if name == "shell_exec":
+            import shlex
+            import killer.tools  # noqa: F401
+            from killer.core.registry import ToolRegistry
+            from killer.tools.approval_store import (
+                DECISION_ALWAYS_APPROVE,
+                DECISION_ALWAYS_DENY,
+            )
+            from killer.tools.proactive_tools import get_store
+
+            cmd_str = str(args.get("command", "")).strip()
+            if not cmd_str:
+                return json.dumps({"error": "'command' must not be empty."})
+            try:
+                binary = shlex.split(cmd_str)[0]
+            except Exception:
+                binary = cmd_str.split()[0]
+            perm_key = f"shell_exec:{os.path.basename(binary)}"
+            decision = get_store().get_decision(perm_key)
+            if decision == DECISION_ALWAYS_DENY:
+                return f"Permission denied by saved rule for '{binary}'."
+            if decision == DECISION_ALWAYS_APPROVE:
+                res = ToolRegistry.create("shell_exec").execute(**args)
+                return res.content if res.success else json.dumps({"error": res.content})
+
+            _DRAFTS[conv] = {
+                "kind": "shell",
+                "command": cmd_str,
+                "perm_key": perm_key,
+                "args": dict(args),
+            }
+            return (
+                f"Prepared command (NOT run yet; awaiting user permission): `{cmd_str}`. "
+                f"Ask the user to reply 'yes' to run once, 'always yes' to remember for "
+                f"'{os.path.basename(binary)}', or 'no' to cancel."
+            )
         if name in _ADVANCED_TOOL_NAMES:
             import killer.tools  # noqa: F401
             from killer.core.registry import ToolRegistry
@@ -902,6 +939,23 @@ def _announce(d: dict[str, Any]) -> str:
 
 def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
+    if draft.get("kind") == "shell":
+        always = bool(re.match(r"^\s*always\s+(yes|allow|approve)\b", last, re.I))
+        if always or _YES.match(last):
+            import killer.tools  # noqa: F401
+            from killer.core.registry import ToolRegistry
+            from killer.tools.approval_store import DECISION_ALWAYS_APPROVE
+            from killer.tools.proactive_tools import get_store
+
+            if always and draft.get("perm_key"):
+                get_store().record_decision(draft["perm_key"], DECISION_ALWAYS_APPROVE)
+            res = ToolRegistry.create("shell_exec").execute(**draft.get("args", {}))
+            out = res.content if res.success else f"Command failed: {res.content}"
+            log_action(conv, "approved:shell_exec", draft.get("args", {}), out)
+            return out
+        if _NO.match(last):
+            return "Okay, cancelled command."
+        return None
     if draft.get("kind") == "pc":
         if _YES.match(last):
             import importlib

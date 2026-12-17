@@ -194,7 +194,7 @@ export default function App() {
       <UpdateChecker />
       <Routes>
         <Route element={<Layout />}>
-          <Route index element={<ChatPage />} />
+          <Route path="chat" element={<ChatPage />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="get-started" element={<GetStartedPage />} />
@@ -202,7 +202,8 @@ export default function App() {
           <Route path="agents" element={<AgentsPage />} />
           <Route path="logs" element={<LogsPage />} />
         </Route>
-        {/* Full-screen, outside the sidebar layout. */}
+        {/* Voice HUD is now the primary interface. */}
+        <Route index element={<KillerPage />} />
         <Route path="killer" element={<KillerPage />} />
       </Routes>
       <Toaster position="bottom-right" />

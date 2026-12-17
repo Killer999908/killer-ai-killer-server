@@ -151,3 +151,26 @@ def test_vision_and_multi_agent_registered():
     ma = ToolRegistry.create("multi_agent_solve")
     assert ma.spec.name == "multi_agent_solve"
     assert not ma.execute(prompt="").success
+
+
+def test_permission_gated_shell_exec(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+    import killer.tools.proactive_tools as pt
+    from killer.server import killer_brain as kb
+    from killer.tools.approval_store import ApprovalStore
+
+    pt._store = ApprovalStore(tmp_path / "approvals.db")
+
+    # 1. First call stages command for permission
+    msg = kb._run_tool_raw("conv-test", "shell_exec", {"command": "echo killer_ok"})
+    assert "awaiting user permission" in msg
+    draft = kb._DRAFTS.pop("conv-test")
+    assert draft["kind"] == "shell"
+
+    # 2. User grants "always yes" -> runs and remembers
+    out = kb._approved("conv-test", draft, "always yes")
+    assert out is not None and "killer_ok" in out
+
+    # 3. Second call runs directly without staging
+    out2 = kb._run_tool_raw("conv-test", "shell_exec", {"command": "echo killer_fast"})
+    assert "killer_fast" in out2

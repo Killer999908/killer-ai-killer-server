@@ -16,21 +16,21 @@ from killer.tools._stubs import BaseTool, ToolSpec
 _DEFAULT_SPECIALISTS: List[Tuple[str, str, str]] = [
     (
         "analyst",
-        "sorc/qwen3.5-instruct-uncensored:2b",
+        "qwen3:0.6b",
         "Provide a concise, structured breakdown of key facts, constraints, and steps.",
     ),
     (
         "engineer",
-        "huihui_ai/qwen2.5-coder-abliterate:3b",
+        "deepseek-coder:latest",
         "Provide the concrete technical, algorithmic, or implementation approach.",
     ),
     (
         "critic",
-        "richardyoung/fable-qwen2.5-3b-abliterated:latest",
+        "moondream:latest",
         "Identify edge cases, risks, and creative alternatives.",
     ),
 ]
-_DEFAULT_SYNTHESIZER = "tripolskypetr/qwen3.5-uncensored-aggressive:4b"
+_DEFAULT_SYNTHESIZER = "qwen3:0.6b"
 
 
 def _query_ollama(host: str, model: str, system: str, prompt: str, timeout: float = 90.0) -> str:
