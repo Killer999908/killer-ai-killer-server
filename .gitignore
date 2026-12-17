@@ -1,0 +1,59 @@
+# Killer repository root
+
+# Secrets and local runtime data
+.env
+*.env
+!.env.example
+ui_token
+*.key
+*.pem
+*.pkl
+*.sqlite
+*.db
+logs/
+.openclaw/
+.venv/
+venv/
+voice-venv/
+vosk-model/
+tailscale-state/
+wake_training/
+*.log
+sessions/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+
+# Rust / maturin
+rust/target/
+wheels/
+
+# Frontend / desktop
+node_modules/
+frontend/dist/
+frontend/src-tauri/target/
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/
+frontend/src-tauri/binaries/
+*.tsbuildinfo
+
+# Docs
+site/
+docs/site/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

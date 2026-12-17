@@ -1,0 +1,22 @@
+# Killer preset: Simple Chat
+# A lightweight conversational AI with no tools and no agent overhead.
+# Needs only Ollama and a local model.
+
+[engine]
+default = "ollama"
+
+[engine.ollama]
+host = "http://localhost:11434"
+
+[intelligence]
+default_model = "qwen3.5:4b"
+
+[agent]
+default_agent = "simple"
+
+[tools]
+enabled = []
+
+[server]
+host = "127.0.0.1"
+port = 8000

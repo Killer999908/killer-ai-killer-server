@@ -1,0 +1,26 @@
+# Killer preset: Full System Access
+# Gives the agent shell, file read/write and Python execution on this machine.
+# Read docs/user-guide/system-access.md before you use this preset.
+
+[engine]
+default = "ollama"
+
+[engine.ollama]
+host = "http://localhost:11434"
+
+[intelligence]
+default_model = "qwen3.5:9b"
+
+[agent]
+default_agent = "orchestrator"
+max_turns = 15
+
+[tools]
+enabled = ["shell_exec", "file_read", "file_write", "apply_patch", "think"]
+
+[security]
+allowed_dirs = []
+
+[server]
+host = "127.0.0.1"
+port = 8000

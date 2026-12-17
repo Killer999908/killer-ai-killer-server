@@ -1,0 +1,53 @@
+#!/bin/bash
+export PATH=$HOME/bin:$PATH
+eval "$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts/secret_vault.py" export 2>/dev/null || true)"
+rm -f ~/.openclaw/PAUSED
+
+tmux kill-session -t killer-ui 2>/dev/null
+
+if ! pgrep -f "tailscaled.*userspace-networking" >/dev/null; then
+    /home/killer/bin/tailscaled --tun=userspace-networking --statedir=/home/killer/.openclaw/tailscale-state --state=/home/killer/.openclaw/tailscale-state/tailscaled.state --socket=/tmp/tailscaled.sock >>/tmp/tailscaled.log 2>&1 &
+    sleep 2
+fi
+
+# AI proxy (KillerAI failover router)
+tmux new-session -d -s killer-brain "python3 /home/killer/.openclaw/killer_ai.py" 2>/dev/null
+sleep 3
+
+# Security tools (MCP)
+tmux new-session -d -s killer-core "/home/killer/.openclaw/voice-venv/bin/python3 /home/killer/.openclaw/killer_mcp.py" 2>/dev/null
+sleep 3
+
+# Wake word daemon
+tmux new-session -d -s killer-voice "/home/killer/.openclaw/voice-venv/bin/python /home/killer/.openclaw/killer_wake.py" 2>/dev/null
+
+# Autopilot
+tmux new-session -d -s killer-autopilot "python3 /home/killer/.openclaw/killer_autopilot.py" 2>/dev/null
+
+# Proactive monitor
+tmux new-session -d -s killer-monitor "python3 /home/killer/.openclaw/killer_monitor.py" 2>/dev/null
+
+# Control panel (laptop + mobile)
+tmux new-session -d -s killer-ui "python3 /home/killer/.openclaw/killer_ui.py" 2>/dev/null
+
+# OmniRoute free-model router (127.0.0.1:20128)
+if ! pgrep -f "omniroute serve" >/dev/null; then
+    OMNIROUTE_SERVER_HOST=127.0.0.1 setsid nohup omniroute serve > "$HOME/omniroute.log" 2>&1 &
+fi
+
+# Killer server + HUD (127.0.0.1:8001) - renamed from Ultron
+if ! pgrep -f "killer serve" >/dev/null; then
+    setsid nohup /home/killer/Killer/.venv/bin/python /home/killer/Killer/start_killer.py > "$HOME/killer-server.log" 2>&1 &
+fi
+
+echo "=== K.I.L.L.E.R. ==="
+free -h | head -2
+echo "Sessions: $(tmux ls 2>/dev/null | grep -c killer)"
+echo "Panel: http://0.0.0.0:18789"
+echo "Token file: ~/.openclaw/ui_token"
+echo "Radio: $(cat ~/.openclaw/wake_trigger 2>/dev/null)"
+echo "Wake: KILLER_WAKE_MODEL=${KILLER_WAKE_MODEL:-alexa}"
+if ! pgrep -f "killer-keepalive$" >/dev/null; then
+    nohup ~/bin/killer-keepalive >> ~/.openclaw/keepalive.log 2>&1 &
+fi
+echo "Stop: killer-stop"

@@ -1,0 +1,30 @@
+# Killer preset: Scheduled Monitor
+# A persistent operative agent on a cron schedule that keeps state in memory.
+
+[engine]
+default = "ollama"
+
+[engine.ollama]
+host = "http://localhost:11434"
+
+[intelligence]
+default_model = "qwen3.5:9b"
+
+[agent]
+default_agent = "operative"
+max_turns = 10
+
+[tools]
+enabled = ["knowledge_search", "web_search", "think"]
+
+[memory]
+default_backend = "sqlite"
+enabled = true
+
+[scheduler]
+enabled = true
+poll_interval = 60
+
+[server]
+host = "127.0.0.1"
+port = 8000

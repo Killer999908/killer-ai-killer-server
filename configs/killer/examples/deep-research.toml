@@ -1,0 +1,26 @@
+# Killer preset: Deep Research
+# Multi-hop research across indexed documents with citations.
+
+[engine]
+default = "ollama"
+
+[engine.ollama]
+host = "http://localhost:11434"
+
+[intelligence]
+default_model = "qwen3.5:9b"
+
+[agent]
+default_agent = "deep_research"
+max_turns = 12
+
+[tools]
+enabled = ["knowledge_search", "web_search", "think"]
+
+[memory]
+default_backend = "sqlite"
+context_top_k = 5
+
+[server]
+host = "127.0.0.1"
+port = 8000

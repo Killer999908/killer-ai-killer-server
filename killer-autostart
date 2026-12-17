@@ -1,0 +1,61 @@
+#!/bin/bash
+# Starts everything the Killer AI assistant needs, then opens the HUD.
+# Safe to run more than once.
+set -u
+export PATH="$HOME/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export DISPLAY="${DISPLAY:-:0.0}"
+export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
+LOG="$HOME/.openclaw/autostart.log"
+HUD_URL="http://127.0.0.1:8001/killer"
+
+mkdir -p "$HOME/.openclaw"
+echo "[$(date)] killer-autostart begin" >> "$LOG"
+
+# API keys for cloud brain
+if [ -f "$HOME/.openjarvis/cloud-keys.env" ]; then
+    set -a
+    . "$HOME/.openjarvis/cloud-keys.env"
+    set +a
+fi
+
+# 1) K.I.L.L.E.R. stack (tmux sessions + keepalive), if not paused
+if [ ! -e "$HOME/.openclaw/PAUSED" ]; then
+    "$HOME/bin/killer-start" >> "$LOG" 2>&1 &
+fi
+
+# 2) OmniRoute free-model router on 127.0.0.1:20128
+if ! ss -ltn 2>/dev/null | grep -q ":20128 "; then
+    if command -v omniroute >/dev/null 2>&1; then
+        OMNIROUTE_SERVER_HOST=127.0.0.1 setsid nohup omniroute serve > "$HOME/omniroute.log" 2>&1 &
+    fi
+fi
+
+# 3) Killer server on 127.0.0.1:8001 (Ollama fallback on 11434)
+if ! ss -ltn 2>/dev/null | grep -q ":8001 "; then
+    if [ -x "$HOME/Killer/.venv/bin/killer" ]; then
+        setsid nohup "$HOME/Killer/.venv/bin/python" "$HOME/Killer/start_killer.py" \
+            > "$HOME/killer-server.log" 2>&1 &
+    fi
+fi
+
+# 4) Wait for the router and the HUD server (up to 120 seconds)
+for i in $(seq 1 60); do
+    if curl -sf -m 2 "$HUD_URL" >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":20128 "; then
+        break
+    fi
+    sleep 2
+done
+
+# 5) Open the assistant HUD full-screen (one window only)
+if ! pgrep -f "chromium.*127.0.0.1:8001/killer" >/dev/null 2>&1; then
+    setsid nohup chromium --test-type \
+        --user-data-dir="$HOME/.config/killer-hud-profile" \
+        --no-first-run --no-default-browser-check \
+        --noerrdialogs --disable-session-crashed-bubble \
+        --start-fullscreen --app="$HUD_URL" \
+        --autoplay-policy=no-user-gesture-required \
+        --use-fake-ui-for-media-stream \
+        >> "$LOG" 2>&1 &
+fi
+
+echo "[$(date)] killer-autostart done" >> "$LOG"

@@ -1,0 +1,17 @@
+# KILLER configuration
+# Declare your authorized testing scope — targets outside it are rejected.
+
+scope: ""                    # e.g. "10.10.10.0/24" or "example.com"
+confirm_scans: true          # ask before active scans (nmap, nikto, sqlmap...)
+tool_timeout: 240            # seconds before a tool run is killed
+max_output_lines: 120        # cap on printed scan output
+wordlist: "/usr/share/wordlists/dirb/common.txt"
+
+llm:
+  enabled: true              # natural-language brain via local Ollama (offline)
+  host: "localhost:11434"
+  model: "sorc/qwen3.5-instruct-uncensored:2b"  # fast 2B instruct; heavy tasks auto-route to 4B
+
+voice:
+  stt_model_dir: "~/.killer/models/vosk"   # download vosk-model-small-en-us-0.15
+  tts_model: ""              # optional piper .onnx model path

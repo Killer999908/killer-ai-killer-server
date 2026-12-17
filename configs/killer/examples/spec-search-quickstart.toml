@@ -1,0 +1,46 @@
+# Killer preset: LLM-guided spec search quickstart
+# Maps 1:1 onto SpecSearchLearningConfig. See docs/user-guide/llm-guided-spec-search.md.
+
+[engine]
+default = "ollama"
+
+[engine.ollama]
+host = "http://localhost:11434"
+
+[intelligence]
+default_model = "qwen3.5:9b"
+
+[agent]
+default_agent = "simple"
+
+[learning.spec_search]
+enabled = true
+teacher_model = "claude-opus-4-6"
+teacher_engine = "cloud"
+autonomy_mode = "tiered"
+
+# Per-session bounds
+min_traces = 20
+max_cost_per_session_usd = 5.0
+max_tool_calls_per_diagnosis = 30
+
+# Multi-session loop
+stagnation_k = 5
+stagnation_eps = 0.001
+max_total_cost_usd = 50.0
+
+# Gate
+max_regression = 0.01
+min_improvement = 0.0
+benchmark_subsample_size = 50
+benchmark_version = "personal_v1"
+
+[learning.spec_search.composite_reward]
+alpha = 0.5
+beta = 0.1
+gamma = 0.1
+delta = 0.3
+
+[server]
+host = "127.0.0.1"
+port = 8000

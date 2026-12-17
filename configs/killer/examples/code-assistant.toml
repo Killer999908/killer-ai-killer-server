@@ -1,0 +1,22 @@
+# Killer preset: Code Assistant
+# An orchestrator agent with code execution, file I/O and shell access.
+
+[engine]
+default = "ollama"
+
+[engine.ollama]
+host = "http://localhost:11434"
+
+[intelligence]
+default_model = "qwen3.5:9b"
+
+[agent]
+default_agent = "orchestrator"
+max_turns = 15
+
+[tools]
+enabled = ["code_interpreter", "file_read", "file_write", "apply_patch", "shell_exec", "think"]
+
+[server]
+host = "127.0.0.1"
+port = 8000

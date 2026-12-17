@@ -1,0 +1,39 @@
+# Killer preset: Morning Digest (Linux / GPU server)
+# Same as the Mac preset, with vLLM as the engine.
+
+[engine]
+default = "vllm"
+
+[engine.vllm]
+host = "http://localhost:8000"
+
+[intelligence]
+default_model = "Qwen/Qwen3-32B"
+
+[agent]
+default_agent = "morning_digest"
+
+[digest]
+enabled = true
+schedule = "0 6 * * *"
+timezone = "America/Los_Angeles"
+persona = "killer"
+honorific = "sir"
+tts_backend = "cartesia"
+sections = ["health", "messages", "calendar", "world"]
+
+[digest.health]
+sources = ["oura"]
+
+[digest.messages]
+sources = ["gmail", "google_tasks", "slack"]
+
+[digest.calendar]
+sources = ["gcalendar"]
+
+[digest.world]
+sources = ["weather", "hackernews", "news_rss"]
+
+[server]
+host = "127.0.0.1"
+port = 8000

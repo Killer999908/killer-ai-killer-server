@@ -1,0 +1,32 @@
+[package]
+name = "killer-python"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "killer_rust"
+crate-type = ["cdylib"]
+
+[dependencies]
+killer-core = { path = "../killer-core" }
+killer-engine = { path = "../killer-engine" }
+killer-security = { path = "../killer-security" }
+killer-tools = { path = "../killer-tools" }
+killer-agents = { path = "../killer-agents" }
+killer-traces = { path = "../killer-traces" }
+killer-telemetry = { path = "../killer-telemetry" }
+killer-learning = { path = "../killer-learning" }
+killer-mcp = { path = "../killer-mcp" }
+killer-sessions = { path = "../killer-sessions" }
+killer-workflow = { path = "../killer-workflow" }
+killer-skills = { path = "../killer-skills" }
+killer-recipes = { path = "../killer-recipes" }
+killer-templates = { path = "../killer-templates" }
+killer-a2a = { path = "../killer-a2a" }
+killer-scheduler = { path = "../killer-scheduler" }
+pyo3 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+once_cell = { workspace = true }
+parking_lot = { workspace = true }
