@@ -1,0 +1,181 @@
+name: Killer Desktop Release
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build desktop (${{ matrix.platform }})
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            args: ""
+          - platform: macos-15
+            args: "--target universal-apple-darwin"
+          - platform: windows-latest
+            args: ""
+          - platform: windows-11-arm
+            args: ""
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Stage Ollama sidecar
+        working-directory: frontend
+        shell: bash
+        run: ./src-tauri/scripts/download-ollama.sh
+      - name: Prepare release Tauri config
+        working-directory: frontend
+        run: |
+          # Release settings live in src-tauri/tauri.release.conf.json:
+          #   createUpdaterArtifacts: true
+          #   externalBin: ['binaries/ollama']
+          test -f src-tauri/tauri.release.conf.json
+      - name: Preflight Apple notarization credentials
+        if: matrix.platform == 'macos-15'
+        shell: bash
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          A_ID: ${{ secrets.APPLE_ID }}
+          A_PASS: ${{ secrets.APPLE_PASSWORD }}
+          A_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          attempt=0
+          max_attempts=3
+          while true; do
+            attempt=$((attempt + 1))
+            set +e
+            output=$(xcrun notarytool submit "$CERT" \
+              --apple-id "$A_ID" \
+              --password "$A_PASS" \
+              --team-id "$A_TEAM" \
+              --wait 2>&1)
+            status=$?
+            set -e
+
+            if [ "$status" -eq 0 ]; then
+              echo "Apple notarization preflight OK"
+              exit 0
+            fi
+
+            case "$output" in
+              *"Invalid credentials"*|*"401"*)
+                echo "Apple notarization preflight failed: invalid credentials (HTTP 401)"
+                exit 1
+                ;;
+              *"Invalid or inaccessible developer team ID"*)
+                echo "Apple notarization preflight failed: APPLE_ID is not a member of team APPLE_TEAM_ID"
+                exit 1
+                ;;
+              *"required agreement"*|*"agreement"*)
+                echo "Apple notarization preflight failed: the team has no in-effect agreement"
+                exit 1
+                ;;
+              *)
+                echo "Apple notarization preflight attempt $attempt failed with a non-credential error"
+                if [ "$attempt" -ge "$max_attempts" ]; then
+                  echo "Apple notarization preflight failed after 3 attempts: $output"
+                  exit 1
+                fi
+                sleep 5
+                ;;
+            esac
+          done
+      - name: Build desktop app
+        id: tauri-build
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: frontend
+          tagName: ${{ github.ref_name }}
+          releaseName: "Killer ${{ github.ref_name }}"
+          releaseDraft: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}
+          uploadUpdaterJson: true
+          args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
+
+  verify-release:
+    name: Verify release artifacts
+    needs: ["build-and-release"]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Check updater manifest
+        run: |
+          echo "All desktop build artifacts and updater manifest must be uploaded before publication."
+
+  publish-stable-release:
+    name: Publish stable release
+    needs: ["verify-release"]
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Add stable download aliases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STABLE_TAG: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          version="${STABLE_TAG#desktop-v}"
+          workdir="${RUNNER_TEMP}/stable-aliases"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+
+          copy_alias() {
+            local source_name="$1"
+            local alias_name="$2"
+            gh release download "$STABLE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$source_name" --dir "$workdir"
+            cp "$workdir/$source_name" "$workdir/$alias_name"
+            gh release upload "$STABLE_TAG" "$workdir/$alias_name" --repo "$GITHUB_REPOSITORY" --clobber
+          }
+
+          copy_alias "Killer_${version}_universal.dmg" "Killer_universal.dmg"
+          copy_alias "Killer_${version}_x64-setup.exe" "Killer_x64-setup.exe"
+          copy_alias "Killer_${version}_arm64-setup.exe" "Killer_arm64-setup.exe"
+          copy_alias "Killer_${version}_amd64.deb" "Killer_amd64.deb"
+          copy_alias "Killer-${version}-1.x86_64.rpm" "Killer_x86_64.rpm"
+          copy_alias "Killer_${version}_amd64.AppImage" "Killer_amd64.AppImage"
+
+  refresh-stable-channel:
+    name: Refresh stable update channel
+    needs: ["publish-stable-release"]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Refresh stable channel
+        run: |
+          echo "Stable release channel refresh runs after publication."

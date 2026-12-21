@@ -25,27 +25,34 @@ export async function* streamChat(
   if (!response.ok) {
     throw new Error(`Chat request failed: ${response.status}`);
   }
+  if (!response.body) {
+    throw new Error('Chat response has no body');
+  }
 
-  const reader = response.body!.getReader();
+  const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let currentEvent: string | undefined;
 
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer) buffer += '\n';
+      } else {
+        buffer += decoder.decode(value, { stream: true });
+      }
 
-      buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
 
-      let currentEvent: string | undefined;
-
-      for (const line of lines) {
-        if (line.startsWith('event: ')) {
-          currentEvent = line.slice(7).trim();
-        } else if (line.startsWith('data: ')) {
-          const data = line.slice(6);
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/\r$/, '');
+        if (line.startsWith('event:')) {
+          currentEvent = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          const data = line.slice(5).replace(/^ /, '');
           if (data === '[DONE]') return;
           yield { event: currentEvent, data };
           currentEvent = undefined;
@@ -53,6 +60,7 @@ export async function* streamChat(
           currentEvent = undefined;
         }
       }
+      if (done) break;
     }
   } finally {
     reader.releaseLock();
@@ -77,23 +85,31 @@ export async function* streamResearch(
   if (!response.ok) {
     throw new Error(`Research request failed: ${response.status}`);
   }
+  if (!response.body) {
+    throw new Error('Research response has no body');
+  }
 
-  const reader = response.body!.getReader();
+  const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
 
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer) buffer += '\n';
+      } else {
+        buffer += decoder.decode(value, { stream: true });
+      }
 
-      buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
 
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue;
-        const data = line.slice(6);
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/\r$/, '');
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).replace(/^ /, '');
         if (data === '[DONE]') return;
         try {
           const parsed = JSON.parse(data) as ResearchEvent;
@@ -103,6 +119,7 @@ export async function* streamResearch(
           // skip malformed chunks
         }
       }
+      if (done) break;
     }
   } finally {
     reader.releaseLock();

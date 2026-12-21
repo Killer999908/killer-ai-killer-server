@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import ast
+import base64
+import hashlib
 import json
 import logging
 import operator
+import re
 import shlex
 import subprocess
+import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -36,6 +40,70 @@ except ModuleNotFoundError:
 # implementation and raise ``ValueError`` — the escape vectors are
 # unreachable by construction.
 
+def _math_eval_impl(expr: Any) -> Any:
+    """Evaluate a basic arithmetic expression with no names or calls."""
+    return _eval_node(ast.parse(str(expr), mode="eval"), {})
+
+
+_UNIT_FACTORS: Dict[str, tuple[str, float]] = {
+    "m": ("length", 1.0),
+    "km": ("length", 1000.0),
+    "cm": ("length", 0.01),
+    "mm": ("length", 0.001),
+    "mi": ("length", 1609.344),
+    "ft": ("length", 0.3048),
+    "in": ("length", 0.0254),
+    "kg": ("mass", 1.0),
+    "g": ("mass", 0.001),
+    "mg": ("mass", 1e-6),
+    "lb": ("mass", 0.45359237),
+    "oz": ("mass", 0.028349523125),
+}
+
+
+def _regex_extract_impl(value: Any, pattern: Any) -> str:
+    match = re.search(str(pattern), str(value))
+    return match.group(0) if match else ""
+
+
+def _unit_convert_impl(value: Any, from_unit: Any, to_unit: Any) -> float:
+    f = str(from_unit).strip().lower()
+    t = str(to_unit).strip().lower()
+    v = float(value)
+    temps = {
+        "c": "c",
+        "celsius": "c",
+        "f": "f",
+        "fahrenheit": "f",
+        "k": "k",
+        "kelvin": "k",
+    }
+    if f in temps and t in temps:
+        fu, tu = temps[f], temps[t]
+        c = v if fu == "c" else (v - 32) * 5 / 9 if fu == "f" else v - 273.15
+        return c if tu == "c" else c * 9 / 5 + 32 if tu == "f" else c + 273.15
+    if f not in _UNIT_FACTORS or t not in _UNIT_FACTORS:
+        raise ValueError(f"unknown unit: {from_unit!r} or {to_unit!r}")
+    if _UNIT_FACTORS[f][0] != _UNIT_FACTORS[t][0]:
+        raise ValueError("cannot convert between different unit types")
+    return v * _UNIT_FACTORS[f][1] / _UNIT_FACTORS[t][1]
+
+
+def _format_date_impl(value: Any) -> str:
+    import datetime as _dt
+
+    raw = str(value or "").strip()
+    now = _dt.datetime.now()
+    if not raw or raw.lower() in {"now", "today", "time"}:
+        return now.strftime("%A, %d %B %Y, %I:%M %p")
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d", "%d-%m-%Y"):
+        try:
+            return _dt.datetime.strptime(raw, fmt).strftime("%A, %B %d, %Y")
+        except ValueError:
+            continue
+    raise ValueError(f"unrecognised date: {raw!r}")
+
+
 _SAFE_EVAL_FUNCS: Dict[str, Callable[..., Any]] = {
     "str": str,
     "int": int,
@@ -51,6 +119,28 @@ _SAFE_EVAL_FUNCS: Dict[str, Callable[..., Any]] = {
     "dict": dict,
     "tuple": tuple,
     "set": set,
+    "chr": chr,
+    "to_hex": lambda v: str(v).encode("utf-8").hex(),
+    "from_hex": lambda v: bytes.fromhex(str(v).replace(" ", "")).decode(
+        "utf-8", errors="replace"
+    ),
+    "b64_decode": lambda v: base64.b64decode(str(v)).decode(
+        "utf-8", errors="replace"
+    ),
+    "b64_encode": lambda v: base64.b64encode(str(v).encode("utf-8")).decode(
+        "ascii"
+    ),
+    "url_decode": lambda v: urllib.parse.unquote(str(v)),
+    "url_encode": lambda v: urllib.parse.quote(str(v)),
+    "regex_extract": _regex_extract_impl,
+    "unit_convert": _unit_convert_impl,
+    "word_count": lambda v: len(str(v).split()),
+    "md5": lambda v: hashlib.md5(str(v).encode("utf-8")).hexdigest(),
+    "sha256": lambda v: hashlib.sha256(str(v).encode("utf-8")).hexdigest(),
+    "sha512": lambda v: hashlib.sha512(str(v).encode("utf-8")).hexdigest(),
+    "line_count": lambda v: str(v).count("\n") + 1,
+    "math_eval": _math_eval_impl,
+    "format_date": _format_date_impl,
 }
 
 _BIN_OPS: Dict[type, Callable[[Any, Any], Any]] = {
@@ -99,9 +189,19 @@ def _eval_node(node: ast.AST, names: Dict[str, Any]) -> Any:
             return _SAFE_EVAL_FUNCS[node.id]
         raise ValueError(f"unknown name: {node.id}")
     if isinstance(node, ast.BinOp) and type(node.op) in _BIN_OPS:
-        return _BIN_OPS[type(node.op)](
-            _eval_node(node.left, names), _eval_node(node.right, names)
-        )
+        left = _eval_node(node.left, names)
+        right = _eval_node(node.right, names)
+        if isinstance(node.op, ast.Pow) and isinstance(right, (int, float)):
+            if abs(right) > 100:
+                raise ValueError("exponent too large")
+        result = _BIN_OPS[type(node.op)](left, right)
+        if (
+            isinstance(result, (int, float))
+            and not isinstance(result, bool)
+            and abs(result) > 10**100
+        ):
+            raise ValueError("result too large")
+        return result
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPS:
         return _UNARY_OPS[type(node.op)](_eval_node(node.operand, names))
     if isinstance(node, ast.BoolOp):
@@ -178,6 +278,10 @@ class ToolTemplate(BaseTool):
         self._description = template_data.get("description", "")
         self._parameters = template_data.get("parameters", {})
         self._action = template_data.get("action", {})
+
+    def __call__(self) -> "ToolTemplate":
+        """Allow ``ToolRegistry.create(name)`` to return this template instance."""
+        return self
 
     @property
     def spec(self) -> ToolSpec:
@@ -346,6 +450,22 @@ def load_template(path: str | Path) -> ToolTemplate:
     return ToolTemplate(tool_data)
 
 
+def register_builtin_templates() -> List[str]:
+    """Load built-in TOML templates and register them in ``ToolRegistry``."""
+    from killer.core.registry import ToolRegistry
+
+    registered: List[str] = []
+    for tool in discover_templates():
+        if ToolRegistry.contains(tool.tool_id):
+            continue
+        try:
+            ToolRegistry.register_value(tool.tool_id, tool)
+            registered.append(tool.tool_id)
+        except ValueError:
+            continue
+    return registered
+
+
 def discover_templates(
     directory: Optional[str | Path] = None,
 ) -> List[ToolTemplate]:
@@ -364,4 +484,10 @@ def discover_templates(
     return templates
 
 
-__all__ = ["ToolTemplate", "discover_templates", "load_template"]
+__all__ = [
+    "ToolTemplate",
+    "discover_templates",
+    "load_template",
+    "register_builtin_templates",
+    "safe_eval_expr",
+]

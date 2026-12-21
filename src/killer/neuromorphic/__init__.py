@@ -14,7 +14,7 @@ Implements:
 - Power/Energy Modeling
 """
 
-from __future__ import __annotations__
+from __future__ import annotations
 
 import asyncio
 import logging

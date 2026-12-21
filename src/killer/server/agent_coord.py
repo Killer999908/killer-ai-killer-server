@@ -13,7 +13,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-DB_PATH = Path(os.environ.get("KILLER_COORD_DB", Path.home() / ".openjarvis" / "coord.db"))
+from killer.core.paths import get_config_dir
+
+DB_PATH = Path(os.environ.get("KILLER_COORD_DB", get_config_dir() / "coord.db"))
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS shared_state (

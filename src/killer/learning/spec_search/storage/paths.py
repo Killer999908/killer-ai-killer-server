@@ -35,6 +35,8 @@ def _find_source_root() -> Path | None:
     ``None`` if no such file is found (e.g. when running from an installed
     wheel rather than a source checkout).
     """
+    import re
+
     here = Path(__file__).resolve()
     for candidate in (here, *here.parents):
         py = candidate / "pyproject.toml"
@@ -43,7 +45,7 @@ def _find_source_root() -> Path | None:
                 content = py.read_text(encoding="utf-8")
             except OSError:
                 continue
-            if 'name = "openjarvis"' in content.lower():
+            if re.search(r'name\s*=\s*"(killer|openjarvis)"', content, re.I):
                 return candidate
     return None
 

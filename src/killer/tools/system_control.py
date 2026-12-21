@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 import psutil
 
+from killer.core.paths import get_config_dir
 from killer.core.registry import ToolRegistry
 from killer.core.types import ToolResult
 from killer.tools._stubs import BaseTool, ToolSpec
@@ -341,7 +342,7 @@ class ScreenCaptureTool(BaseTool):
         if out:
             target = Path(out).expanduser()
         else:
-            shots_dir = Path.home() / ".openjarvis" / "screenshots"
+            shots_dir = get_config_dir() / "screenshots"
             shots_dir.mkdir(parents=True, exist_ok=True)
             target = shots_dir / f"screen_{int(time.time())}.png"
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 
 from killer.core.registry import ToolRegistry
 from killer.core.types import ToolResult
+from killer.security.file_policy import is_sensitive_file
 from killer.tools._stubs import BaseTool, ToolSpec
 
 _IGNORE_DIRS = {
@@ -84,6 +85,8 @@ class CodeSearchTool(BaseTool):
         root = Path(params.get("path") or ".").expanduser().resolve()
         if not root.exists():
             return _err("code_search", f"Path does not exist: {root}")
+        if is_sensitive_file(root):
+            return _err("code_search", "Access denied: path is a sensitive file.")
         glob_pat = params.get("glob")
         max_results = max(1, min(int(params.get("max_results", 50)), 200))
 
@@ -101,6 +104,8 @@ class CodeSearchTool(BaseTool):
                     continue
                 if ev.get("type") == "match":
                     d = ev["data"]
+                    if is_sensitive_file(d["path"]["text"]):
+                        continue
                     matches.append(
                         {
                             "file": d["path"]["text"],
@@ -125,6 +130,8 @@ class CodeSearchTool(BaseTool):
                 if glob_pat and not fnmatch.fnmatch(fname, str(glob_pat)):
                     continue
                 fpath = Path(dirpath) / fname
+                if is_sensitive_file(fpath):
+                    continue
                 try:
                     if fpath.stat().st_size > 1_000_000:
                         continue
@@ -173,6 +180,8 @@ class CodeOutlineTool(BaseTool):
 
     def execute(self, **params: Any) -> ToolResult:
         fpath = Path(str(params.get("file_path", ""))).expanduser()
+        if is_sensitive_file(fpath):
+            return _err("code_outline", "Access denied: file is sensitive.")
         if not fpath.is_file():
             return _err("code_outline", f"File not found: {fpath}")
         try:
@@ -281,6 +290,8 @@ class FileFindTool(BaseTool):
         limit = max(1, min(int(params.get("limit", 100)), 500))
         if not root.exists():
             return _err("file_find", f"Path does not exist: {root}")
+        if is_sensitive_file(root):
+            return _err("file_find", "Access denied: path is a sensitive file.")
 
         found: List[Dict[str, Any]] = []
         for dirpath, dirnames, filenames in os.walk(root):
@@ -288,6 +299,8 @@ class FileFindTool(BaseTool):
             for fname in sorted(filenames):
                 if fnmatch.fnmatch(fname, pattern):
                     fpath = Path(dirpath) / fname
+                    if is_sensitive_file(fpath):
+                        continue
                     try:
                         size = fpath.stat().st_size
                     except OSError:

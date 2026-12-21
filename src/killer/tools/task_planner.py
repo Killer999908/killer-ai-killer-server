@@ -29,8 +29,18 @@ def _db_path() -> Path:
     return cfg / "plans.db"
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """Commit/rollback on exit and always close the handle."""
+
+    def __exit__(self, exc_type, exc, tb):  # type: ignore[override]
+        try:
+            return super().__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
+
+
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(_db_path()))
+    conn = sqlite3.connect(str(_db_path()), factory=_ClosingConnection)
     conn.row_factory = sqlite3.Row
     conn.execute(
         """
@@ -225,7 +235,7 @@ class LessonManageTool(BaseTool):
         db = cfg / "lessons.db"
 
         try:
-            with sqlite3.connect(str(db)) as conn:
+            with sqlite3.connect(str(db), factory=_ClosingConnection) as conn:
                 conn.row_factory = sqlite3.Row
                 conn.execute(
                     """

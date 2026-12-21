@@ -1,0 +1,11 @@
+[tool]
+name = "url_decode"
+description = "URL-decode input text."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Text to decode."
+[tool.action]
+type = "python"
+expression = "url_decode(input)"

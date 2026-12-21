@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================
-#  KILLER install.sh — builds the full offline pentest assistant
+#  KILLER install.sh — legacy offline pentest engine only.
+#  This does NOT install the Killer AI assistant server (see README).
 #  Target: Kali Linux on a 4 GB RAM laptop
-#  Free / offline / voice / natural language
 # =============================================================
 set -euo pipefail
 
@@ -37,8 +37,8 @@ fi
 
 # ---------- 3. local LLM brain (Ollama, fully offline after download) ----------
 if ! command -v ollama >/dev/null 2>&1; then
-    info "Installing Ollama (local LLM runtime)..."
-    curl -fsSL https://ollama.com/install.sh | sh
+    warn "Ollama is not installed. Install it from your package manager or https://ollama.com/download"
+    warn "Skipped automatic install: piping a remote script into a shell is unsafe."
 fi
 info "Pulling qwen2.5:3b (4-bit ~2 GB RAM, fits 4 GB laptops)..."
 ollama pull qwen2.5:3b || warn "Ollama model pull failed — run 'ollama pull qwen2.5:3b' later"

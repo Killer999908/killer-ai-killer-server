@@ -1,0 +1,11 @@
+[tool]
+name = "reverse_text"
+description = "Reverse the characters of input text."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Text to reverse."
+[tool.action]
+type = "python"
+expression = "str(str(input)[::-1])"

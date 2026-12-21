@@ -14,20 +14,67 @@ import os
 import re
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
+
+from killer.core.paths import get_config_dir
 
 # Default directory to index: the user's notes folder if it exists, else home.
 _DEFAULT_ROOT = os.environ.get(
     "KILLER_CONTEXT_ROOT",
     str(Path.home() / "Documents"),
 )
-DB_PATH = Path(os.environ.get("KILLER_CONTEXT_DB", Path.home() / ".openjarvis" / "context.db"))
+DB_PATH = Path(os.environ.get("KILLER_CONTEXT_DB", get_config_dir() / "context.db"))
 
 # File types we index
 _TEXT_EXT = {".md", ".txt", ".py", ".js", ".ts", ".html", ".css", ".json", ".yaml", ".yml", ".toml", ".rst", ".log"}
 _MAX_FILE_SIZE = 200_000  # skip huge files
 _CHUNK_SIZE = 800  # chars per chunk
+_IGNORED_DIRS = {
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "dist",
+    "build",
+    ".next",
+    ".cache",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
+    "target",
+}
+_STOPWORDS = {
+    "the", "and", "for", "that", "this", "with", "what", "who", "when",
+    "where", "which", "about", "have", "does", "did", "was", "were", "are",
+    "you", "your", "can", "could", "would", "please", "tell", "from", "into",
+    "how", "why", "there", "their", "they", "them", "then", "than", "but",
+    "not", "all", "any", "some", "more", "most", "very", "just", "like",
+}
+
+
+def _query_terms(query: str, limit: int = 8) -> list[str]:
+    """Extract safe search terms from a normal user question."""
+    words = re.findall(r"[A-Za-z0-9_]{2,}", (query or "").lower())
+    seen: set[str] = set()
+    terms: list[str] = []
+    for word in words:
+        if word in _STOPWORDS or word in seen:
+            continue
+        seen.add(word)
+        terms.append(word)
+        if len(terms) >= limit:
+            break
+    return terms
+
+
+def _is_ignored_path(path: str) -> bool:
+    parts = Path(path).parts
+    return any(part in _IGNORED_DIRS for part in parts)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS chunks (
@@ -119,48 +166,63 @@ def index_directory(root: str | None = None, max_files: int = 500, incremental: 
     chunks_stored = 0
     files_skipped = 0
 
-    for fpath in root_path.rglob("*"):
-        if not fpath.is_file():
-            continue
-        if fpath.suffix.lower() not in _TEXT_EXT:
-            continue
-        if fpath.stat().st_size > _MAX_FILE_SIZE:
-            continue
+    # Drop stale entries that belonged to dependency/build directories.
+    for ignored in _IGNORED_DIRS:
+        conn.execute(
+            "DELETE FROM chunks WHERE path LIKE ?",
+            (f"%{os.sep}{ignored}{os.sep}%",),
+        )
+
+    for dirpath, dirnames, filenames in os.walk(root_path):
+        dirnames[:] = [
+            d for d in dirnames if d not in _IGNORED_DIRS and not d.startswith(".")
+        ]
+        for filename in filenames:
+            fpath = Path(dirpath) / filename
+            if fpath.suffix.lower() not in _TEXT_EXT:
+                continue
+            try:
+                if fpath.stat().st_size > _MAX_FILE_SIZE:
+                    continue
+            except OSError:
+                continue
+            if files_indexed >= max_files:
+                break
+
+            try:
+                mtime = fpath.stat().st_mtime
+                file_hash = _file_hash(str(fpath), mtime)
+                # Check if already indexed (same path + same file hash prefix)
+                stored = conn.execute(
+                    "SELECT hash FROM chunks WHERE path=? LIMIT 1", (str(fpath),)
+                ).fetchone()
+                if stored and stored[0].startswith(file_hash[:12]):
+                    files_skipped += 1
+                    continue
+                # Remove old chunks for this file
+                conn.execute("DELETE FROM chunks WHERE path=?", (str(fpath),))
+
+                text = fpath.read_text(encoding="utf-8", errors="ignore")
+                if not text.strip():
+                    continue
+
+                chunks = _chunk_text(text)
+                for idx, chunk in enumerate(chunks):
+                    h = file_hash[:12] + ":" + hashlib.sha256(f"{file_hash}:{idx}".encode()).hexdigest()[:20]
+                    try:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO chunks (path, chunk_idx, content, hash) VALUES (?,?,?,?)",
+                            (str(fpath), idx, chunk, h),
+                        )
+                        chunks_stored += 1
+                    except sqlite3.Error:
+                        pass
+
+                files_indexed += 1
+            except (OSError, UnicodeDecodeError):
+                continue
         if files_indexed >= max_files:
             break
-
-        try:
-            mtime = fpath.stat().st_mtime
-            file_hash = _file_hash(str(fpath), mtime)
-            # Check if already indexed (same path + same file hash prefix)
-            stored = conn.execute(
-                "SELECT hash FROM chunks WHERE path=? LIMIT 1", (str(fpath),)
-            ).fetchone()
-            if stored and stored[0].startswith(file_hash[:12]):
-                files_skipped += 1
-                continue
-            # Remove old chunks for this file
-            conn.execute("DELETE FROM chunks WHERE path=?", (str(fpath),))
-
-            text = fpath.read_text(encoding="utf-8", errors="ignore")
-            if not text.strip():
-                continue
-
-            chunks = _chunk_text(text)
-            for idx, chunk in enumerate(chunks):
-                h = file_hash[:12] + ":" + hashlib.sha256(f"{file_hash}:{idx}".encode()).hexdigest()[:20]
-                try:
-                    conn.execute(
-                        "INSERT OR IGNORE INTO chunks (path, chunk_idx, content, hash) VALUES (?,?,?,?)",
-                        (str(fpath), idx, chunk, h),
-                    )
-                    chunks_stored += 1
-                except sqlite3.Error:
-                    pass
-
-            files_indexed += 1
-        except (OSError, UnicodeDecodeError):
-            continue
 
     conn.commit()
     conn.close()
@@ -183,26 +245,48 @@ def search_context(query: str, limit: int = 5, auto_index: bool = True) -> list[
                 index_directory()
         except Exception:
             pass
+    terms = _query_terms(query)
+    if not terms:
+        return []
+    max_rows = max(1, int(limit))
+    # Fetch extra rows because stale dependency paths may be present in old DBs.
+    fetch_limit = max_rows * 5
+    results: list[dict[str, Any]] = []
     try:
-        conn = _connect()
-        rows = conn.execute(
-            "SELECT path, content FROM chunks_fts WHERE chunks_fts MATCH ? LIMIT ?",
-            (query, max(1, int(limit))),
-        ).fetchall()
-        conn.close()
-        return [{"path": r["path"], "snippet": r["content"][:300]} for r in rows]
-    except sqlite3.Error:
-        # Fallback to LIKE
-        try:
-            conn = _connect()
+        with closing(_connect()) as conn:
+            fts_query = " OR ".join(f'"{t}"' for t in terms)
             rows = conn.execute(
-                "SELECT path, content FROM chunks WHERE content LIKE ? LIMIT ?",
-                (f"%{query}%", max(1, int(limit))),
+                "SELECT path, content FROM chunks_fts WHERE chunks_fts MATCH ? "
+                "ORDER BY bm25(chunks_fts) LIMIT ?",
+                (fts_query, fetch_limit),
             ).fetchall()
-            conn.close()
-            return [{"path": r["path"], "snippet": r["content"][:300]} for r in rows]
-        except sqlite3.Error:
-            return []
+        for row in rows:
+            if _is_ignored_path(row["path"]):
+                continue
+            results.append({"path": row["path"], "snippet": row["content"][:300]})
+            if len(results) >= max_rows:
+                return results
+    except sqlite3.Error:
+        pass
+    if results:
+        return results
+    # Fallback to LIKE when FTS is unavailable or matches nothing.
+    try:
+        with closing(_connect()) as conn:
+            clauses = " OR ".join("content LIKE ?" for _ in terms)
+            rows = conn.execute(
+                f"SELECT path, content FROM chunks WHERE {clauses} LIMIT ?",
+                [*(f"%{t}%" for t in terms), fetch_limit],
+            ).fetchall()
+        for row in rows:
+            if _is_ignored_path(row["path"]):
+                continue
+            results.append({"path": row["path"], "snippet": row["content"][:300]})
+            if len(results) >= max_rows:
+                break
+        return results
+    except sqlite3.Error:
+        return []
 
 
 def context_stats() -> dict[str, Any]:
@@ -220,12 +304,10 @@ def context_stats() -> dict[str, Any]:
 def clear_index() -> int:
     """Clear all indexed context."""
     try:
-        conn = _connect()
-        n = conn.execute("DELETE FROM chunks").rowcount
-        conn.execute("DELETE FROM chunks_fts")
-        conn.commit()
-        conn.close()
-        return n
+        with closing(_connect()) as conn:
+            n = conn.execute("DELETE FROM chunks").rowcount
+            conn.commit()
+            return n
     except sqlite3.Error:
         return 0
 

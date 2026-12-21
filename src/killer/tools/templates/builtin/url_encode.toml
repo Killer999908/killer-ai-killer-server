@@ -1,0 +1,11 @@
+[tool]
+name = "url_encode"
+description = "URL-encode input text."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Text to encode."
+[tool.action]
+type = "python"
+expression = "url_encode(input)"

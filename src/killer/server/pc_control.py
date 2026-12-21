@@ -1,5 +1,5 @@
-"""Killer PC control (Windows): open/close apps, system status, temp cleanup,
-startup apps.
+"""Killer PC control: open/close apps, system status, temp cleanup, startup apps.
+Works on Windows; on Linux/macOS it uses the platform's native commands.
 
 Safety model (OWASP LLM06 "excessive agency"): read-only and low-risk actions
 run directly. Anything that closes, deletes or changes settings is only
@@ -12,7 +12,10 @@ browser to leak data to an attacker's URL.
 from __future__ import annotations
 
 import os
+import platform
 import shutil
+import subprocess
+import tempfile
 import time
 import webbrowser
 from pathlib import Path
@@ -162,7 +165,28 @@ _ALIASES = {
 # -- helpers -------------------------------------------------------------------
 
 
+# Linux/macOS app aliases (searched on PATH).
+_NIX_ALIASES = {
+    "chrome": ["google-chrome", "chromium", "chromium-browser"],
+    "edge": ["microsoft-edge"],
+    "notepad": ["gedit", "kate", "mousepad"],
+    "calculator": ["gnome-calculator", "kcalc", "galculator"],
+    "calc": ["gnome-calculator", "kcalc", "galculator"],
+    "file explorer": ["nautilus", "dolphin", "thunar"],
+    "explorer": ["nautilus", "dolphin", "thunar"],
+    "files": ["nautilus", "dolphin", "thunar"],
+    "settings": ["gnome-control-center", "systemsettings"],
+    "task manager": ["gnome-system-monitor"],
+    "terminal": ["x-terminal-emulator", "gnome-terminal", "konsole"],
+    "vs code": ["code"],
+    "vscode": ["code"],
+    "visual studio code": ["code"],
+}
+
+
 def _start_menu_shortcuts() -> dict[str, Path]:
+    if platform.system() != "Windows":
+        return {}
     roots = [
         Path(os.environ.get("ProgramData", r"C:\ProgramData"))
         / r"Microsoft\Windows\Start Menu\Programs",
@@ -208,7 +232,10 @@ def _dir_size(path: Path, older_than: float) -> tuple[int, int]:
 
 
 def _temp_dirs() -> list[Path]:
-    dirs = [Path(os.environ.get("TEMP", "")), Path(r"C:\Windows\Temp")]
+    if platform.system() == "Windows":
+        dirs = [Path(os.environ.get("TEMP", "")), Path(r"C:\Windows\Temp")]
+    else:
+        dirs = [Path(tempfile.gettempdir())]
     return [d for d in dict.fromkeys(dirs) if str(d) and d.exists()]
 
 
@@ -220,6 +247,29 @@ _APPROVED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved
 
 
 def _startup_entries() -> list[dict[str, Any]]:
+    if platform.system() != "Windows":
+        out = []
+        autostart = Path.home() / ".config" / "autostart"
+        if autostart.is_dir():
+            for entry in sorted(autostart.glob("*.desktop")):
+                try:
+                    text = entry.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                name = next(
+                    (
+                        line.split("=", 1)[1].strip()
+                        for line in text.splitlines()
+                        if line.startswith("Name=")
+                    ),
+                    entry.stem,
+                )
+                hidden = any(
+                    line.strip().lower() == "hidden=true" for line in text.splitlines()
+                )
+                out.append({"name": name, "enabled": not hidden, "scope": "user"})
+        return out
+
     import winreg
 
     out = []
@@ -258,13 +308,30 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "open_app":
         target = str(args.get("name", "")).strip()
         key = target.lower()
+        if platform.system() != "Windows":
+            candidates = _NIX_ALIASES.get(key, []) + [key.replace(" ", "-"), key]
+            for candidate in candidates:
+                exe = shutil.which(candidate)
+                if exe:
+                    try:
+                        subprocess.Popen(
+                            [exe],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                        )
+                    except OSError as exc:
+                        return f"I couldn't open {target}: {exc}"
+                    return f"Opened {target}."
+            return f"I couldn't find an app called {target}."
         if key in _ALIASES:
-            os.startfile(_ALIASES[key])  # noqa: S606 -- fixed allow-list target
+            from killer.core.utils import open_path
+            open_path(_ALIASES[key])  # fixed allow-list target
             return f"Opened {target}."
         lnks = _start_menu_shortcuts()
         hit = lnks.get(key) or next((p for n, p in lnks.items() if key in n), None)
         if hit:
-            os.startfile(str(hit))  # noqa: S606 -- a Start Menu shortcut
+            from killer.core.utils import open_path
+            open_path(str(hit))  # a Start Menu shortcut
             return f"Opened {hit.stem}."
         return f"I couldn't find an app called {target} in the Start Menu."
 
@@ -292,7 +359,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         }
 
     if name == "system_status":
-        disk = shutil.disk_usage("C:\\")
+        disk_path = "C:\\" if platform.system() == "Windows" else "/"
+        disk = shutil.disk_usage(disk_path)
         mem = psutil.virtual_memory()
         # ponytail: rank by memory only; timing CPU per process took ~10 s on
         # this laptop. Overall CPU % is still reported.
@@ -403,6 +471,8 @@ def execute(action: str, args: dict[str, Any]) -> str:
         return f"Done. Deleted {deleted} temp files and freed about {freed / 2**20:.0f} MB. Files in use were skipped."
 
     if action == "set_startup":
+        if platform.system() != "Windows":
+            return "Changing startup apps is only supported on Windows."
         import winreg
 
         flag = (b"\x02" if args["enabled"] else b"\x03") + b"\x00" * 11

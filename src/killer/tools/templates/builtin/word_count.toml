@@ -1,0 +1,11 @@
+[tool]
+name = "word_count"
+description = "Count words in input text."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Text to count."
+[tool.action]
+type = "python"
+expression = "str(word_count(input))"

@@ -1,12 +1,26 @@
 #!/bin/bash
-export PATH=$HOME/bin:$PATH
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-eval "$(python3 "$SCRIPT_DIR/scripts/secret_vault.py" export 2>/dev/null || true)"
-rm -f ~/.openclaw/PAUSED
+export PATH="$HOME/bin:$HOME/.local/bin:$PATH"
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+if [ ! -f "$ROOT/scripts/secret_vault.py" ]; then
+    for d in "$HOME/Killer" "$HOME/killer ai jarvis"; do
+        if [ -f "$d/scripts/secret_vault.py" ]; then ROOT="$d"; break; fi
+    done
+fi
+if [ -f "$ROOT/scripts/secret_vault.py" ]; then
+    set -a
+    . <(python3 "$ROOT/scripts/secret_vault.py" export 2>/dev/null || true)
+    set +a
+fi
+rm -f "$HOME/.openclaw/PAUSED"
 
 if ! pgrep -f "tailscaled.*userspace-networking" >/dev/null; then
-    /home/killer/bin/tailscaled --tun=userspace-networking --statedir=/home/killer/.openclaw/tailscale-state --state=/home/killer/.openclaw/tailscale-state/tailscaled.state --socket=/tmp/tailscaled.sock >>/tmp/tailscaled.log 2>&1 &
-    sleep 2
+    if [ -x "$HOME/bin/tailscaled" ]; then
+        "$HOME/bin/tailscaled" --tun=userspace-networking \
+            --statedir="$HOME/.openclaw/tailscale-state" \
+            --state="$HOME/.openclaw/tailscale-state/tailscaled.state" \
+            --socket=/tmp/tailscaled.sock >>/tmp/tailscaled.log 2>&1 &
+        sleep 2
+    fi
 fi
 
 # Prefer systemd user services when installed (scripts/install-services.sh).
@@ -18,27 +32,35 @@ else
     tmux kill-session -t killer-ui 2>/dev/null
 
     # AI proxy (KillerAI failover router)
-    tmux new-session -d -s killer-brain "python3 /home/killer/.openclaw/killer_ai.py" 2>/dev/null
+    tmux new-session -d -s killer-brain "python3 \"$ROOT/.openclaw/killer_ai.py\"" 2>/dev/null
     sleep 3
 
     # Security tools (MCP)
-    tmux new-session -d -s killer-core "/home/killer/.openclaw/voice-venv/bin/python3 /home/killer/.openclaw/killer_mcp.py" 2>/dev/null
+    if [ -x "$ROOT/.openclaw/voice-venv/bin/python3" ]; then
+        tmux new-session -d -s killer-core "\"$ROOT/.openclaw/voice-venv/bin/python3\" \"$ROOT/.openclaw/killer_mcp.py\"" 2>/dev/null
+    else
+        tmux new-session -d -s killer-core "python3 \"$ROOT/.openclaw/killer_mcp.py\"" 2>/dev/null
+    fi
     sleep 3
 
     # Wake word daemon
-    tmux new-session -d -s killer-voice "/home/killer/.openclaw/voice-venv/bin/python /home/killer/.openclaw/killer_wake.py" 2>/dev/null
+    if [ -x "$ROOT/.openclaw/voice-venv/bin/python" ]; then
+        tmux new-session -d -s killer-voice "\"$ROOT/.openclaw/voice-venv/bin/python\" \"$ROOT/.openclaw/killer_wake.py\"" 2>/dev/null
+    fi
 
     # Autopilot
-    tmux new-session -d -s killer-autopilot "python3 /home/killer/.openclaw/killer_autopilot.py" 2>/dev/null
+    tmux new-session -d -s killer-autopilot "python3 \"$ROOT/.openclaw/killer_autopilot.py\"" 2>/dev/null
 
     # Proactive monitor
-    tmux new-session -d -s killer-monitor "python3 /home/killer/.openclaw/killer_monitor.py" 2>/dev/null
+    tmux new-session -d -s killer-monitor "python3 \"$ROOT/.openclaw/killer_monitor.py\"" 2>/dev/null
 
     # Control panel
-    tmux new-session -d -s killer-ui "python3 /home/killer/.openclaw/killer_ui.py" 2>/dev/null
+    tmux new-session -d -s killer-ui "python3 \"$ROOT/.openclaw/killer_ui.py\"" 2>/dev/null
 
     if ! pgrep -f "killer-keepalive$" >/dev/null; then
-        nohup ~/bin/killer-keepalive >> ~/.openclaw/keepalive.log 2>&1 &
+        if [ -x "$HOME/bin/killer-keepalive" ]; then
+            nohup "$HOME/bin/killer-keepalive" >> "$HOME/.openclaw/keepalive.log" 2>&1 &
+        fi
     fi
 fi
 
@@ -50,9 +72,11 @@ if ! pgrep -f "omniroute serve" >/dev/null; then
 fi
 
 # Killer server + HUD (127.0.0.1:8001)
-if ! pgrep -f "killer serve" >/dev/null; then
-    if [ -x /home/killer/Killer/.venv/bin/killer ]; then
-        setsid nohup /home/killer/Killer/.venv/bin/python /home/killer/Killer/start_killer.py > "$HOME/killer-server.log" 2>&1 &
+if ! pgrep -f "killer serve" >/dev/null && ! ss -ltn 2>/dev/null | grep -q ":8001 "; then
+    if [ -x "$ROOT/.venv/bin/python" ] && [ -f "$ROOT/start_killer.py" ]; then
+        setsid nohup "$ROOT/.venv/bin/python" "$ROOT/start_killer.py" > "$HOME/killer-server.log" 2>&1 &
+    elif [ -f "$ROOT/start_killer.py" ]; then
+        setsid nohup python3 "$ROOT/start_killer.py" > "$HOME/killer-server.log" 2>&1 &
     fi
 fi
 

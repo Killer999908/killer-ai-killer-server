@@ -7,12 +7,13 @@ import logging
 import re
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, quote_plus, urlparse
+from urllib.parse import parse_qs, quote_plus, urljoin, urlparse
 
 import httpx
 
 from killer.core.registry import ToolRegistry
 from killer.core.types import ToolResult
+from killer.security.ssrf import check_ssrf
 from killer.tools._stubs import BaseTool, ToolSpec
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,42 @@ def _ok(tool_name: str, data: Any) -> ToolResult:
 
 def _err(tool_name: str, message: str) -> ToolResult:
     return ToolResult(tool_name=tool_name, content=message, success=False)
+
+
+_REDIRECT_CODES = {301, 302, 303, 307, 308}
+_MAX_REDIRECTS = 5
+
+
+def _fetch_public(
+    url: str,
+    *,
+    headers: Optional[Dict[str, str]] = None,
+    timeout: float = 20.0,
+) -> httpx.Response:
+    """Fetch a public URL and check SSRF safety on every redirect hop."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("URL must start with http:// or https://")
+    current = url
+    with httpx.Client(
+        headers=headers or _DEFAULT_HEADERS,
+        follow_redirects=False,
+        timeout=timeout,
+    ) as client:
+        for _ in range(_MAX_REDIRECTS + 1):
+            blocked = check_ssrf(current)
+            if blocked:
+                raise ValueError(f"Blocked URL: {blocked}")
+            resp = client.get(current)
+            if resp.status_code not in _REDIRECT_CODES:
+                resp.raise_for_status()
+                return resp
+            location = resp.headers.get("location", "")
+            if not location:
+                resp.raise_for_status()
+                return resp
+            current = urljoin(str(resp.url), location)
+    raise ValueError("Too many redirects")
 
 
 def _extract_youtube_id(url_or_id: str) -> Optional[str]:
@@ -94,13 +131,9 @@ class WebScrapeTool(BaseTool):
         include_links = bool(params.get("include_links", False))
 
         try:
-            with httpx.Client(
-                headers=_DEFAULT_HEADERS, follow_redirects=True, timeout=20.0
-            ) as client:
-                resp = client.get(url)
-                resp.raise_for_status()
-                html = resp.text
-                final_url = str(resp.url)
+            resp = _fetch_public(url, timeout=20.0)
+            html = resp.text
+            final_url = str(resp.url)
         except Exception as exc:
             return _err("web_scrape", f"HTTP fetch failed: {exc}")
 
@@ -260,9 +293,7 @@ class RssFetchTool(BaseTool):
         try:
             import feedparser  # type: ignore[import-untyped]
 
-            with httpx.Client(headers=_DEFAULT_HEADERS, follow_redirects=True, timeout=15.0) as c:
-                resp = c.get(url)
-                resp.raise_for_status()
+            resp = _fetch_public(url, timeout=15.0)
             feed = feedparser.parse(resp.text)
             entries = [
                 {

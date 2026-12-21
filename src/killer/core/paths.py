@@ -44,10 +44,12 @@ class ConfigurationError(RuntimeError):
 def _find_source_root() -> Path | None:
     """Walk upward from this module to find the Killer source root.
 
-    Returns the directory containing the Killer ``pyproject.toml`` (the one
-    whose ``name = "openjarvis"``), or ``None`` when running from an installed
-    wheel rather than a source checkout.
+    Returns the directory containing the Killer ``pyproject.toml`` (whose
+    project name is ``killer``, or legacy ``openjarvis``), or ``None`` when
+    running from an installed wheel rather than a source checkout.
     """
+    import re
+
     here = Path(__file__).resolve()
     for candidate in (here, *here.parents):
         py = candidate / "pyproject.toml"
@@ -56,7 +58,7 @@ def _find_source_root() -> Path | None:
                 content = py.read_text(encoding="utf-8")
             except OSError:
                 continue
-            if 'name = "openjarvis"' in content.lower():
+            if re.search(r'name\s*=\s*"(killer|openjarvis)"', content, re.I):
                 return candidate
     return None
 

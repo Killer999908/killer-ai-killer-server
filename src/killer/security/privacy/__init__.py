@@ -13,7 +13,7 @@ Implements:
 - GDPR/CCPA compliance tools
 """
 
-from __future__ import __annotations__
+from __future__ import annotations
 
 import asyncio
 import hashlib

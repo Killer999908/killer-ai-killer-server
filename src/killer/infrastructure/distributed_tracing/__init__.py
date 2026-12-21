@@ -195,7 +195,7 @@ class Tracer:
 
     def inject_context(self, span: Span, carrier: Dict[str, str]):
         """Inject trace context into carrier (e.g., HTTP headers)."""
-        carrier["traceparent"] = f"00-{span.trace_id}-{span.span_id}-{01 if span.end_time else 00}"
+        carrier["traceparent"] = f"00-{span.trace_id}-{span.span_id}-{1 if span.end_time else 0:02x}"
         carrier["tracestate"] = ""
 
     def extract_context(self, carrier: Dict[str, str]) -> Optional[SpanContext]:

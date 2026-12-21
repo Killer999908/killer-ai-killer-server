@@ -13,9 +13,10 @@ Implements:
 - Multi-region replication
 """
 
-from __future__ import __future__
+from __future__ import annotations
 
 import asyncio
+from bisect import bisect_right
 import hashlib
 import logging
 import pickle

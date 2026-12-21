@@ -1,5 +1,13 @@
 # Killer — Security & Data-Protection Assessment
 
+> **Audit fix update:** the gaps found in the December 2026 code audit are fixed:
+> - Advanced tools with side effects (`code_autofix`, `autonomous_solve`, `goal_scheduler`, `smart_home_iot`, `wake_word_voice`, `screen_vision`, `image_understand`) now require the user's explicit approval before running (`server/killer_brain.py`).
+> - `autonomous_solve` can only call read-only tools; it cannot call `shell_exec`, `repl`, `code_interpreter` or other code-running tools.
+> - `screen_vision` uses the local Ollama model only. `image_understand` stays local unless `KILLER_ALLOW_CLOUD_IMAGES=1` is set.
+> - The public tunnel unit (`deploy/systemd/user/killer-tunnel.service`) uses `StrictHostKeyChecking=accept-new` instead of `no`.
+> - TOML tool templates use the restricted evaluator only; the legacy calculator plugin and config key validation no longer use `eval()`.
+> - The 4 syntax-error modules and all undefined-name bugs were fixed; the duplicate root `killer.py` that broke test collection was removed.
+
 _Method: security checklists — 02 Vulnerability Scanning, 09 Web Application Security (OWASP Top 10), 16 AI/LLM Security (OWASP LLM Top 10 — 2025), 19 GRC & Data Protection — plus `nuclei` (local endpoints) and `npm audit`. Target: the author's own application (authorized). Scope: the Killer stack on `127.0.0.1` and this source tree._
 
 ## Verdict
@@ -99,3 +107,29 @@ Pre-publish secret scan of every tracked file:
 4. **(Nice-to-have)** Per-session rate limit on the API if you ever bind beyond localhost.
 
 _No critical/high findings. The open items are defense-in-depth._
+
+---
+
+## 7. Second audit round (assistant capability and server hardening)
+
+- **Protected the `/omni/` cloud proxy** with the same API-key gate as `/v1/` and `/api/`, and the HUD now sends `Authorization` on the `/omni` fallback.
+- **Exposed the full built-in tool registry to the assistant** (152 tools: memory, knowledge search, code interpreter, files, browser, templates, git, scheduling, and more). Side-effecting tools require explicit user approval; external tool output is wrapped as untrusted data.
+- **Added a generic registry dispatcher** and bounded tool results sent back to the model so one large output cannot flood context.
+- **Fixed local memory pollution**: stopped saving every chat message as a permanent “fact”. Memory injection now deduplicates and caps facts, and personal recall matches keywords instead of requiring an exact stored sentence.
+- **Improved memory search** to fall back to local facts and unified memory when the optional SuperKiller bridge is unavailable.
+- **Hardened uploads**: capped pasted text, file size, and file count, and turned malformed PDF/DOCX uploads into clear 400 errors.
+- **Fixed voice warm-up noise**: missing optional TTS libraries no longer raise an unhandled background thread error.
+- **Fixed the Settings model list** to use the authenticated local API instead of a direct Ollama fetch blocked by CSP, and fixed the desktop browser fallback to send auth headers.
+- **Fixed local context retrieval**: it now skips `node_modules`, build folders, and hidden dependency directories, supports normal questions with multiple keywords, and cleans stale dependency entries.
+- **Kept the HUD transcript across reloads** in local browser storage, so the voice conversation history survives a refresh.
+- **Fixed the HUD brand label** to show Killer instead of ULTRON, and added unified-memory fallback to local remembered facts.
+- **Made offline detection faster**: parallel TCP probes with a short cache replace sequential 1.5 s timeouts.
+- **Routed local databases through `get_config_dir()`** for context index, unified memory, study sessions, agent coordination, persona style, and screenshots, so `OPENJARVIS_HOME` isolates all local data consistently.
+- **Fixed SSE stream parsing**: event names now survive chunk boundaries, CRLF lines are handled, and trailing lines at stream close are not dropped.
+- **Expanded tool approval gates**: process control, screen capture/analysis, clipboard access, app launch, agent spawn/send/kill, multi-agent solving, and semantic memory changes now wait for user approval.
+- **Closed web-fetch SSRF gaps**: `web_scrape` and `rss_fetch` now reject local, private, and cloud-metadata URLs on every redirect hop.
+- **Hardened shell approval memory**: interpreters, shells, and wrapper commands (`bash`, `python`, `node`, `curl`, and similar) cannot be saved as “always yes”. Old saved rules for them are ignored.
+- **Fixed SQLite connection leaks** in unified memory and upload ingestion by closing connections on every path.
+- **Fixed SQLite leaks in the action log, app tracker, and planner**: connections now commit or roll back and close when each block exits.
+- **Blocked sensitive files in code tools**: `code_search`, `code_outline`, and `file_find` now skip `.env`, SSH keys, and other credential files.
+- **Prevented duplicate background scheduler threads** by guarding `assistant_tools.start()` with a lock and one-time flag.

@@ -1,0 +1,11 @@
+[tool]
+name = "char_count"
+description = "Count characters in input text."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Text to count."
+[tool.action]
+type = "python"
+expression = "str(len(str(input)))"

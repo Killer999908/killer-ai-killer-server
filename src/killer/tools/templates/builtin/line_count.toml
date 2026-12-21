@@ -1,0 +1,11 @@
+[tool]
+name = "line_count"
+description = "Count lines in input text."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Text to count."
+[tool.action]
+type = "python"
+expression = "str(line_count(input))"

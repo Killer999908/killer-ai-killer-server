@@ -84,6 +84,8 @@ const ONSET_MS = 120;
 const MAX_UTTERANCE_MS = 20000;
 const IDLE_RECORDER_RESET_MS = 12000;
 const HISTORY_LIMIT = 12;
+const HUD_LOG_KEY = 'killer.hud.log';
+const HUD_HISTORY_KEY = 'killer.hud.history';
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Killer talks stops it, with no reply.
 const STOP_WORDS = /^\s*(ok(ay)?\s+)?((killer|killer)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(killer|killer|please)?[\s.!]*$/i;
@@ -99,6 +101,41 @@ function loadSettings(): Settings {
     return { ...DEFAULTS, ...saved };
   } catch {
     return DEFAULTS;
+  }
+}
+
+function loadHudLog(): Line[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HUD_LOG_KEY) || '[]');
+    if (!Array.isArray(saved)) return [];
+    return saved
+      .filter(
+        (line): line is Line =>
+          !!line &&
+          (line.role === 'user' || line.role === 'killer' || line.role === 'system') &&
+          typeof line.text === 'string',
+      )
+      .slice(-40);
+  } catch {
+    return [];
+  }
+}
+
+function loadHudHistory(): Array<{ role: string; content: string }> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HUD_HISTORY_KEY) || '[]');
+    if (!Array.isArray(saved)) return [];
+    return saved
+      .filter(
+        (m) =>
+          !!m &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.content === 'string' &&
+          m.content.trim().length > 0,
+      )
+      .slice(-HISTORY_LIMIT * 2);
+  } catch {
+    return [];
   }
 }
 
@@ -218,7 +255,7 @@ export function KillerPage() {
   }, []);
 
   const [phase, setPhase] = useState<Phase>('idle');
-  const [log, setLog] = useState<Line[]>([]);
+  const [log, setLog] = useState<Line[]>(() => loadHudLog());
   const [draft, setDraft] = useState('');
   type Finding = { severity: string; title: string; target: string; detail: string };
   type Bounty = { active: string | null; in_scope?: string[]; counts?: Record<string, number>; findings?: Finding[] };
@@ -261,6 +298,11 @@ export function KillerPage() {
   const abortRef = useRef<AbortController | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
   const historyRef = useRef<Array<{ role: string; content: string }>>([]);
+  const historyLoadedRef = useRef(false);
+  if (!historyLoadedRef.current) {
+    historyRef.current = loadHudHistory();
+    historyLoadedRef.current = true;
+  }
   const runIdRef = useRef(0);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recogRef = useRef<any>(null);
@@ -337,6 +379,26 @@ export function KillerPage() {
   }, []);
 
   const say = useCallback((line: Line) => setLog((l) => [...l.slice(-60), line]), []);
+
+  // Keep the HUD transcript across reloads. Everything stays in local browser storage.
+  useEffect(() => {
+    try {
+      localStorage.setItem(HUD_LOG_KEY, JSON.stringify(log.slice(-40)));
+    } catch {
+      /* storage may be disabled */
+    }
+  }, [log]);
+
+  const saveHistory = useCallback(() => {
+    try {
+      localStorage.setItem(
+        HUD_HISTORY_KEY,
+        JSON.stringify(historyRef.current.slice(-HISTORY_LIMIT * 2)),
+      );
+    } catch {
+      /* storage may be disabled */
+    }
+  }, []);
 
   // ---------------------------------------------------------------- recording
   const startRecorder = useCallback(() => {
@@ -590,6 +652,7 @@ export function KillerPage() {
       say({ role: 'user', text });
 
       historyRef.current.push({ role: 'user', content: text });
+      saveHistory();
       // A worked example pins the persona harder than the system prompt alone:
       // Nemotron otherwise falls back to "I'm a model trained by NVIDIA".
       const persona = [
@@ -627,7 +690,7 @@ export function KillerPage() {
           : [
               // reasoning_effort none: Nemotron otherwise "thinks" silently first
               // (~1.7s vs 0.6s to first word); every combo model accepts it.
-              ['/omni/v1/chat/completions', { ...body, reasoning_effort: 'none' }, {}],
+              ['/omni/v1/chat/completions', { ...body, reasoning_effort: 'none' }, authHeaders()],
               // ponytail: local fallback only if the cloud fails before the first token.
               ['/v1/chat/completions', { ...body, model: LOCAL_MODEL }, authHeaders()],
             ];
@@ -709,13 +772,14 @@ export function KillerPage() {
       orbRef.current.effort = 'easy';
       // History goes back to the cloud, so store it without the creator's name.
       historyRef.current.push({ role: 'assistant', content: cleanForSpeech(full) });
+      saveHistory();
       awakeRef.current = Date.now() + FOLLOW_UP_MS;
       spokeAtRef.current = Date.now();
       setAwakeUntil(awakeRef.current);
       abortRef.current = null;
       resume();
     },
-    [go, orbBeat, playBrowser, playKokoro, resume, say],
+    [go, orbBeat, playBrowser, playKokoro, resume, say, saveHistory],
   );
 
   /** Speak a server event (fired reminder, morning brief) without asking the model. */
@@ -1052,7 +1116,7 @@ export function KillerPage() {
 
       <header className="jv-top">
         <div>
-          <div className="jv-brand">U·L·T·R·O·N</div>
+          <div className="jv-brand">K·I·L·L·E·R</div>
           <div className="jv-sub">Neural interface · online</div>
         </div>
         <div className="jv-top-right">

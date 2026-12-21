@@ -23,7 +23,7 @@ import uuid
 from abc import ABC, abstractmethod
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
@@ -33,6 +33,15 @@ try:
     HAS_NUMPY = True
 except ImportError:
     HAS_NUMPY = False
+
+try:
+    import torch
+    import torch.nn as nn
+    HAS_TORCH = True
+except ImportError:
+    torch = None  # type: ignore[assignment]
+    nn = None  # type: ignore[assignment]
+    HAS_TORCH = False
 
 logger = logging.getLogger(__name__)
 
@@ -212,7 +221,7 @@ class ParticleFilter:
         return mean, cov
 
 
-class DeepFusionNet(nn.Module):
+class DeepFusionNet(nn.Module if HAS_TORCH else object):
     """Deep neural network for sensor fusion."""
 
     def __init__(

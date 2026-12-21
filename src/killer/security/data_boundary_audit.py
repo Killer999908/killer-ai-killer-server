@@ -227,7 +227,17 @@ BROWSER_TOOLS = {
     "browser_type",
     "web_browser",
 }
-GENERIC_NETWORK_TOOLS = {"http_request"}
+# Tools that fetch remote content on the user's behalf.
+REMOTE_FETCH_TOOLS = {
+    "arxiv_search",
+    "github_intel",
+    "multi_agent_solve",
+    "net_diag",
+    "rss_fetch",
+    "web_scrape",
+    "youtube_transcript",
+}
+GENERIC_NETWORK_TOOLS = {"http_request"} | REMOTE_FETCH_TOOLS
 WEATHER_TOOLS = {"get_weather"}
 MARKET_DATA_TOOLS = {"fx_macro_data"}
 CHANNEL_OUTBOUND_TOOLS = {"channel_send"}
@@ -254,16 +264,21 @@ CLOUD_API_SURFACES = (
 )
 OUTBOUND_TOOL_SURFACES = EXTERNAL_TOOL_SURFACES
 LOCAL_ACCESS_TOOLS = {
+    "app_launch",
     "apply_patch",
     "calendar_search",
     "calendar_upcoming",
     "channel_list",
     "channel_status",
     "check_permission",
+    "clipboard_manage",
     "code_interpreter",
     "code_interpreter_docker",
+    "code_outline",
+    "code_search",
     "db_query",
     "docker_shell_exec",
+    "file_find",
     "file_read",
     "file_write",
     "get_pending_actions",
@@ -277,20 +292,27 @@ LOCAL_ACCESS_TOOLS = {
     "kg_query",
     "knowledge_search",
     "knowledge_sql",
+    "lesson_manage",
     "memory_index",
     "memory_manage",
     "memory_retrieve",
     "memory_search",
     "memory_store",
     "pdf_extract",
+    "plan_manage",
+    "process_manage",
     "queue_action",
     "record_decision",
     "repl",
     "retrieval",
+    "screen_analyze",
+    "screen_capture",
     "shell_exec",
     "skill_manage",
+    "system_monitor",
     "user_profile_manage",
 }
+
 
 
 @dataclass(frozen=True, slots=True)

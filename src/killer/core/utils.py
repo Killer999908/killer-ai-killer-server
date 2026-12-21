@@ -95,6 +95,40 @@ def get_python_executable() -> str:
     return shutil.which("python3") or shutil.which("python") or "python3"
 
 
+def open_path(path: str) -> None:
+    """Open a file, folder or URL with the OS default handler (cross-platform).
+
+    On Windows uses os.startfile. On macOS uses 'open'. On Linux uses 'xdg-open'.
+    """
+    import platform
+    import subprocess
+    system = platform.system()
+    if system == "Windows":
+        try:
+            os.startfile(path)  # type: ignore[attr-defined]
+            return
+        except Exception:  # noqa: BLE001
+            pass
+    if system == "Darwin":
+        try:
+            subprocess.Popen(["open", path])
+            return
+        except Exception:  # noqa: BLE001
+            pass
+    # Linux / other
+    # Ensure URLs have a scheme before passing to xdg-open
+    if "://" not in path and not path.startswith("/") and "." in path:
+        path = "https://" + path
+    try:
+        subprocess.Popen(["xdg-open", path])
+    except Exception:  # noqa: BLE001
+        try:
+            import webbrowser
+            webbrowser.open(path)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def open_browser(url: str) -> None:
     """Open *url* in the user's default browser, with a Windows fast-path.
 

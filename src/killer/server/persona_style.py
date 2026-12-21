@@ -14,7 +14,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-DB_PATH = Path(os.environ.get("KILLER_STYLE_DB", Path.home() / ".openjarvis" / "style.db"))
+from killer.core.paths import get_config_dir
+
+DB_PATH = Path(os.environ.get("KILLER_STYLE_DB", get_config_dir() / "style.db"))
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS style_prefs (

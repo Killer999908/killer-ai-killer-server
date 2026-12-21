@@ -348,6 +348,16 @@ class ApprovalStore:
             )
         self._conn.commit()
 
+    def get_decision(self, permission_key: str) -> Optional[str]:
+        """Return the saved decision string for *permission_key*, if any."""
+        rule = self.get_permission(permission_key)
+        return rule.decision if rule else None
+
+    def record_decision(self, permission_key: str, decision: str) -> None:
+        """Remember a user's always-approve / always-deny decision."""
+        approved = decision == "always_approve"
+        self.set_permission(permission_key, decision, approved=approved)
+
     def clear_permission(self, permission_key: str) -> None:
         self._conn.execute(
             "DELETE FROM permission_memory WHERE permission_key = ?",

@@ -12,7 +12,10 @@ if os.path.exists(env_path):
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip())
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                    v = v[1:-1]
+                os.environ.setdefault(k.strip(), v)
 
 os.environ.setdefault("OMNIROUTE_URL", "http://127.0.0.1:20128")
 os.environ.setdefault("CLOUD_MODEL", "killer-free")

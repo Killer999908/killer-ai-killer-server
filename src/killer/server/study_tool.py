@@ -17,7 +17,9 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-DB_PATH = Path(os.environ.get("KILLER_STUDY_DB", Path.home() / ".openjarvis" / "study.db"))
+from killer.core.paths import get_config_dir
+
+DB_PATH = Path(os.environ.get("KILLER_STUDY_DB", get_config_dir() / "study.db"))
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS study_sessions (
@@ -301,7 +303,7 @@ def run_study_cycle(query: str, max_rounds: int = 3, checkpoint_callback=None) -
     try:
         import sqlite3 as _sq
 
-        mem_db = Path.home() / ".openjarvis" / "killer_memory.db"
+        mem_db = get_config_dir() / "killer_memory.db"
         if mem_db.exists():
             conn = _sq.connect(str(mem_db))
             fact = f"Study: {query} - {summary[:200]}"

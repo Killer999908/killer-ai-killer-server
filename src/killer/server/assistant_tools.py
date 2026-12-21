@@ -22,6 +22,7 @@ import ctypes
 import io
 import logging
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -527,7 +528,16 @@ def _warm_vision() -> None:
         logger.warning("Couldn't preload %s: %s", VISION_MODEL, exc)
 
 
+_started = False
+_start_lock = threading.Lock()
+
+
 def start() -> None:
+    global _started
+    with _start_lock:
+        if _started:
+            return
+        _started = True
     threading.Thread(target=_scheduler, name="killer-scheduler", daemon=True).start()
     threading.Thread(
         target=_warm_vision, name="killer-warm-vision", daemon=True
@@ -637,9 +647,122 @@ _VK = {
 
 
 def _tap(vk: int, times: int = 1) -> None:
+    if platform.system() != "Windows":
+        return
     for _ in range(times):
         ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
         ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+
+
+def _run_silent(cmd: list[str], timeout: int = 5) -> bool:
+    try:
+        return (
+            subprocess.run(cmd, capture_output=True, timeout=timeout).returncode == 0
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _media_action(action: str, level: int = 0) -> str:
+    """Control playback/volume using the native OS command."""
+    system = platform.system()
+    if system == "Windows":
+        if action == "set_volume":
+            _tap(_VK["volume_down"], 50)  # to 0, then up in 2% steps
+            _tap(_VK["volume_up"], round(level / 2))
+            return f"Volume set to about {level}%."
+        if action in ("volume_up", "volume_down"):
+            _tap(_VK[action], 5)
+            return f"Volume {'up' if action.endswith('up') else 'down'} 10%."
+        if action in _VK:
+            _tap(_VK[action])
+            return f"Done: {action.replace('_', ' ')}."
+        return f"Unknown media action {action}."
+    if system == "Darwin":
+        scripts = {
+            "play_pause": 'tell application "Music" to playpause',
+            "next": 'tell application "Music" to next track',
+            "previous": 'tell application "Music" to previous track',
+            "stop": 'tell application "Music" to stop',
+        }
+        if action == "set_volume":
+            ok = _run_silent(["osascript", "-e", f"set volume output volume {level}"])
+            return f"Volume set to about {level}%." if ok else "Could not set the volume."
+        if action in ("volume_up", "volume_down"):
+            delta = 10 if action == "volume_up" else -10
+            ok = _run_silent([
+                "osascript",
+                "-e",
+                f"set volume output volume ((output volume of (get volume settings)) + {delta})",
+            ])
+            return (
+                f"Volume {'up' if delta > 0 else 'down'} 10%."
+                if ok
+                else "Could not change the volume."
+            )
+        if action == "mute":
+            ok = _run_silent([
+                "osascript",
+                "-e",
+                "set volume output muted (not (output muted of (get volume settings)))",
+            ])
+            return "Toggled mute." if ok else "Could not toggle mute."
+        if action in scripts:
+            ok = _run_silent(["osascript", "-e", scripts[action]])
+            return (
+                f"Done: {action.replace('_', ' ')}."
+                if ok
+                else "Could not control the player."
+            )
+        return f"Unknown media action {action}."
+    # Linux / other: pulseaudio (pactl), ALSA (amixer), MPRIS (playerctl)
+    if action == "set_volume":
+        if shutil.which("pactl"):
+            ok = _run_silent(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{level}%"])
+        elif shutil.which("amixer"):
+            ok = _run_silent(["amixer", "-q", "set", "Master", f"{level}%"])
+        else:
+            ok = False
+        return (
+            f"Volume set to about {level}%."
+            if ok
+            else "No volume control found (install pactl or amixer)."
+        )
+    if action in ("volume_up", "volume_down"):
+        delta = "+10%" if action == "volume_up" else "-10%"
+        if shutil.which("pactl"):
+            ok = _run_silent(["pactl", "set-sink-volume", "@DEFAULT_SINK@", delta])
+        elif shutil.which("amixer"):
+            ok = _run_silent([
+                "amixer", "-q", "set", "Master", "10%+" if action == "volume_up" else "10%-"
+            ])
+        else:
+            ok = False
+        return (
+            f"Volume {'up' if action == 'volume_up' else 'down'} 10%."
+            if ok
+            else "No volume control found (install pactl or amixer)."
+        )
+    if action == "mute":
+        if shutil.which("pactl"):
+            ok = _run_silent(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+        elif shutil.which("amixer"):
+            ok = _run_silent(["amixer", "-q", "set", "Master", "toggle"])
+        else:
+            ok = False
+        return "Toggled mute." if ok else "No volume control found (install pactl or amixer)."
+    if action in ("play_pause", "next", "previous", "stop"):
+        cmd = {
+            "play_pause": "play-pause",
+            "next": "next",
+            "previous": "previous",
+            "stop": "stop",
+        }[action]
+        if shutil.which("playerctl"):
+            ok = _run_silent(["playerctl", cmd])
+            return f"Done: {action.replace('_', ' ')}." if ok else "No media player responded."
+        return "Install playerctl to control media playback."
+    return f"Unknown media action {action}."
 
 
 # -- files ---------------------------------------------------------------------------
@@ -739,20 +862,40 @@ def _show(p: Path) -> str:
 
 
 def _clipboard() -> str:
-    r = subprocess.run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-Command",
-            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=10,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    return (r.stdout or "").strip()
+    system = platform.system()
+    if system == "Windows":
+        r = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return (r.stdout or "").strip()
+    if system == "Darwin":
+        commands = [["pbpaste"]]
+    else:
+        commands = [
+            ["wl-paste", "--no-newline"],
+            ["xclip", "-selection", "clipboard", "-o"],
+            ["xsel", "--clipboard", "--output"],
+        ]
+    for cmd in commands:
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0:
+            return (r.stdout or "").strip()
+    return ""
 
 
 # -- dispatcher ------------------------------------------------------------------------
@@ -797,6 +940,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         query = str(args.get("query", "")).strip()[:200]
         if not query:
             return {"matches": []}
+        matches: list[Any] = []
         try:
             import sys as _sys
             from pathlib import Path as _Path
@@ -811,9 +955,25 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                     break
             from superkiller.bridge import killer_search
 
-            return {"matches": killer_search(query, 10)}
+            matches.extend(killer_search(query, 10) or [])
         except Exception:
-            return {"matches": []}
+            pass
+        words = [w for w in re.findall(r"[a-zA-Z0-9']{3,}", query.lower())]
+        if not matches:
+            for fact in memory_facts(200):
+                low = fact.lower()
+                if query.lower() in low or any(w in low for w in words):
+                    matches.append(fact)
+        try:
+            from killer.server import unified_memory
+
+            for item in unified_memory.search_items(query, 5):
+                text = item.get("text", "")
+                if text and text not in matches:
+                    matches.append(text)
+        except Exception:
+            pass
+        return {"matches": matches[:10]}
 
     if name == "search_context":
         query = str(args.get("query", "")).strip()[:200]
@@ -1020,37 +1180,49 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         action = str(args.get("action", "")).lower().replace(" ", "_").replace("-", "_")
         if action == "set_volume":
             level = max(0, min(int(args.get("level") or 0), 100))
-            _tap(_VK["volume_down"], 50)  # to 0, then up in 2% steps
-            _tap(_VK["volume_up"], round(level / 2))
-            return f"Volume set to about {level}%."
-        if action in ("volume_up", "volume_down"):
-            _tap(_VK[action], 5)
-            return f"Volume {'up' if action.endswith('up') else 'down'} 10%."
-        if action in _VK:
-            _tap(_VK[action])
-            return f"Done: {action.replace('_', ' ')}."
+            return _media_action(action, level)
+        if action in (
+            "volume_up",
+            "volume_down",
+            "play_pause",
+            "next",
+            "previous",
+            "stop",
+            "mute",
+        ):
+            return _media_action(action)
         return f"Unknown media action {action}."
 
     if name == "set_brightness":
         level = max(0, min(int(args.get("level") or 0), 100))
-        r = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f"(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | "
-                f"Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={level}}}) | Out-Null",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        return (
-            f"Brightness set to {level}%."
-            if r.returncode == 0
-            else "This screen doesn't allow brightness control."
-        )
+        system = platform.system()
+        if system == "Windows":
+            r = subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    f"(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | "
+                    f"Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={level}}}) | Out-Null",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            return (
+                f"Brightness set to {level}%."
+                if r.returncode == 0
+                else "This screen doesn't allow brightness control."
+            )
+        if system == "Linux" and shutil.which("brightnessctl"):
+            ok = _run_silent(["brightnessctl", "-q", "set", f"{level}%"], timeout=10)
+            return (
+                f"Brightness set to {level}%."
+                if ok
+                else "This screen doesn't allow brightness control."
+            )
+        return "Brightness control needs brightnessctl on Linux (not available on this system)."
 
     if name == "find_files":
         found = find_files(
@@ -1101,7 +1273,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 "action": "open_file",
                 "args": {"path": str(p)},
             }
-        os.startfile(str(p))  # noqa: S606 -- a non-executable file the user searched for
+        from killer.core.utils import open_path
+        open_path(str(p))  # a non-executable file the user searched for
         return f"Opened {p.name}."
 
     if name == "read_clipboard":
@@ -1111,8 +1284,21 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return _untrusted("the clipboard", text or "(the clipboard has no text)")
 
     if name == "lock_pc":
-        ctypes.windll.user32.LockWorkStation()
-        return "PC locked."
+        system = platform.system()
+        if system == "Windows":
+            ctypes.windll.user32.LockWorkStation()
+            return "PC locked."
+        if system == "Darwin":
+            ok = _run_silent(["pmset", "displaysleepnow"])
+            return "PC locked." if ok else "Could not lock the screen."
+        for cmd in (
+            ["loginctl", "lock-session"],
+            ["xdg-screensaver", "lock"],
+            ["gnome-screensaver-command", "-l"],
+        ):
+            if shutil.which(cmd[0]) and _run_silent(cmd):
+                return "PC locked."
+        return "Could not lock the screen (no lock command found)."
 
     if name == "power":
         action = str(args.get("action", "")).lower().strip()
@@ -1135,7 +1321,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
     if action == "open_file":
-        os.startfile(args["path"])  # noqa: S606 -- approved by the user
+        from killer.core.utils import open_path
+        open_path(args["path"])  # approved by the user
         return f"Opened {Path(args['path']).name}."
     if action == "move_file":
         src = Path(args["path"])
@@ -1145,15 +1332,36 @@ def execute(action: str, args: dict[str, Any]) -> str:
         shutil.move(str(src), str(dest))
         return f"Moved {src.name} to {args['to']}."
     if action == "power":
-        cmd = {
-            "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
-            "restart": ["shutdown", "/r", "/t", "5"],
-            "shut down": ["shutdown", "/s", "/t", "5"],
-        }[args["action"]]
-        subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        act = args["action"]
+        system = platform.system()
+        if system == "Windows":
+            cmd = {
+                "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+                "restart": ["shutdown", "/r", "/t", "5"],
+                "shut down": ["shutdown", "/s", "/t", "5"],
+            }[act]
+        elif system == "Darwin":
+            cmd = {
+                "sleep": ["pmset", "sleepnow"],
+                "restart": ["osascript", "-e", 'tell application "System Events" to restart'],
+                "shut down": ["osascript", "-e", 'tell application "System Events" to shut down'],
+            }[act]
+        else:
+            cmd = {
+                "sleep": ["systemctl", "suspend"],
+                "restart": ["systemctl", "reboot"],
+                "shut down": ["systemctl", "poweroff"],
+            }[act]
+        try:
+            subprocess.Popen(
+                cmd,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError as exc:
+            return f"I couldn't {act} the PC: {exc}"
         return (
-            f"Okay, {args['action']} in 5 seconds."
-            if args["action"] != "sleep"
+            f"Okay, {act} in 5 seconds."
+            if act != "sleep"
             else "Going to sleep."
         )
     return f"Unknown action {action}"

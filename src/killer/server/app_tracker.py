@@ -76,9 +76,19 @@ _lock = threading.Lock()
 _current = ""
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """Commit/rollback on exit and always close the handle."""
+
+    def __exit__(self, exc_type, exc, tb):  # type: ignore[override]
+        try:
+            return super().__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
+
+
 def _db() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=10)
+    con = sqlite3.connect(DB_PATH, timeout=10, factory=_ClosingConnection)
     con.execute(
         "CREATE TABLE IF NOT EXISTS usage (day TEXT, app TEXT, seconds INTEGER, PRIMARY KEY (day, app))"
     )

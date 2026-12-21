@@ -56,6 +56,17 @@ _BUILTIN_TOOL_MODULES = (
     "net_intel",
     "task_planner",
     "multi_agent_solve",
+    "code_autofix",
+    "self_improvement",
+    "wake_word_voice",
+    "smart_home_iot",
+    "proactive_watcher",
+    "image_understand",
+    "semantic_memory",
+    "autonomous_solve",
+    "screen_vision",
+    "goal_scheduler",
+    "multi_agent_vote",
 )
 
 for _name in _BUILTIN_TOOL_MODULES:
@@ -63,5 +74,12 @@ for _name in _BUILTIN_TOOL_MODULES:
         importlib.import_module(f"killer.tools.{_name}")
     except ImportError as _exc:
         logger.debug("Optional tool %s not loaded: %s", _name, _exc)
+
+try:
+    from killer.tools.templates.loader import register_builtin_templates
+
+    register_builtin_templates()
+except Exception as _exc:  # noqa: BLE001
+    logger.debug("Built-in tool templates not loaded: %s", _exc)
 
 __all__ = ["BaseTool", "ToolExecutor", "ToolSpec"]

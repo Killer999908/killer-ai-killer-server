@@ -8,12 +8,18 @@ Everything stays on this machine.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-DB_PATH = Path(os.environ.get("KILLER_UNIFIED_MEM_DB", Path.home() / ".openjarvis" / "unified_mem.db"))
+from killer.core.paths import get_config_dir
+
+DB_PATH = Path(
+    os.environ.get("KILLER_UNIFIED_MEM_DB", get_config_dir() / "unified_mem.db")
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS memory_items (
@@ -44,13 +50,12 @@ def _connect() -> sqlite3.Connection:
 def add_item(source: str, content: str, tags: str = "") -> bool:
     """Add a memory item."""
     try:
-        conn = _connect()
-        conn.execute(
-            "INSERT INTO memory_items (source, content, tags, ts) VALUES (?,?,?,?)",
-            (source, content[:2000], tags, time.time()),
-        )
-        conn.commit()
-        conn.close()
+        with closing(_connect()) as conn:
+            conn.execute(
+                "INSERT INTO memory_items (source, content, tags, ts) VALUES (?,?,?,?)",
+                (source, content[:2000], tags, time.time()),
+            )
+            conn.commit()
         return True
     except sqlite3.Error:
         return False
@@ -62,34 +67,44 @@ def search_items(query: str, limit: int = 15, decay_days: float = 30.0) -> list[
     Results are scored by: keyword match count + recency bonus - decay.
     """
     try:
+        query = (query or "").strip()
+        if not query:
+            return []
+        words = [
+            w for w in re.findall(r"[a-zA-Z0-9']{2,}", query.lower())
+        ][:8]
+        clauses = " OR ".join("lower(content) LIKE ?" for _ in words)
+        params = [f"%{w}%" for w in words] if words else [f"%{query.lower()}%"]
+        if not clauses:
+            clauses, params = "lower(content) LIKE ?", [f"%{query.lower()}%"]
         conn = _connect()
-        rows = conn.execute(
-            "SELECT source, content, tags, ts FROM memory_items WHERE content LIKE ?",
-            (f"%{query}%",),
-        ).fetchall()
-        conn.close()
+        try:
+            rows = conn.execute(
+                f"SELECT source, content, tags, ts FROM memory_items "
+                f"WHERE {clauses} LIMIT 200",
+                params,
+            ).fetchall()
+        finally:
+            conn.close()
         now = time.time()
         scored = []
+        q_lower = query.lower()
         for r in rows:
             content = r["content"]
-            # Keyword match count
-            q_lower = query.lower()
-            match_count = content.lower().count(q_lower)
-            # Recency bonus (newer = higher)
+            low = content.lower()
+            match_count = low.count(q_lower) + sum(low.count(w) for w in words)
             age_days = (now - r["ts"]) / 86400.0
-            recency = max(0, 1.0 - (age_days / decay_days))
-            # Combined score
+            recency = max(0.0, 1.0 - (age_days / decay_days))
             score = match_count + recency * 0.5
             scored.append(
                 {
                     "source": r["source"],
-                    "text": r["content"],
+                    "text": content,
                     "tags": r["tags"],
                     "ts": r["ts"],
                     "score": round(score, 3),
                 }
             )
-        # Sort by score descending
         scored.sort(key=lambda x: x["score"], reverse=True)
         return scored[:limit]
     except sqlite3.Error:
@@ -99,12 +114,11 @@ def search_items(query: str, limit: int = 15, decay_days: float = 30.0) -> list[
 def recent_items(limit: int = 20) -> list[dict[str, Any]]:
     """Return most recent memory items."""
     try:
-        conn = _connect()
-        rows = conn.execute(
-            "SELECT source, content, tags, ts FROM memory_items ORDER BY ts DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-        conn.close()
+        with closing(_connect()) as conn:
+            rows = conn.execute(
+                "SELECT source, content, tags, ts FROM memory_items ORDER BY ts DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
         return [{"source": r["source"], "text": r["content"], "tags": r["tags"]} for r in rows]
     except sqlite3.Error:
         return []
@@ -116,7 +130,7 @@ def search_unified(query: str, limit: int = 20) -> list[dict[str, Any]]:
     # Search unified items
     results.extend(search_items(query, limit))
 
-    # Search personal memory
+    # Search personal memory (optional SuperKiller bridge, then local facts).
     try:
         import sys
         from pathlib import Path
@@ -130,6 +144,22 @@ def search_unified(query: str, limit: int = 20) -> list[dict[str, Any]]:
 
         for r in killer_search(query, 5):
             results.append({"source": "personal", "text": r})
+    except Exception:
+        pass
+    try:
+        from killer.server.killer_safety import db, _lock
+        from contextlib import closing
+
+        words = [w for w in re.findall(r"[a-zA-Z0-9']{3,}", query.lower())][:8]
+        if words:
+            clauses = " OR ".join("lower(fact) LIKE ?" for _ in words)
+            with _lock, closing(db()) as con:
+                rows = con.execute(
+                    f"SELECT fact FROM memory WHERE {clauses} ORDER BY id DESC LIMIT 5",
+                    [f"%{w}%" for w in words],
+                ).fetchall()
+            for r in rows:
+                results.append({"source": "remembered", "text": r[0]})
     except Exception:
         pass
 
@@ -176,11 +206,10 @@ def ingest_tool_result(tool_name: str, result: str) -> bool:
 def decay_old(max_age_days: float = 90.0) -> int:
     """Remove items older than max_age_days. Returns count removed."""
     try:
-        conn = _connect()
-        cutoff = time.time() - (max_age_days * 86400)
-        n = conn.execute("DELETE FROM memory_items WHERE ts < ?", (cutoff,)).rowcount
-        conn.commit()
-        conn.close()
+        with closing(_connect()) as conn:
+            cutoff = time.time() - (max_age_days * 86400)
+            n = conn.execute("DELETE FROM memory_items WHERE ts < ?", (cutoff,)).rowcount
+            conn.commit()
         return n
     except sqlite3.Error:
         return 0
@@ -189,10 +218,9 @@ def decay_old(max_age_days: float = 90.0) -> int:
 def get_stats() -> dict[str, Any]:
     """Return unified memory stats."""
     try:
-        conn = _connect()
-        total = conn.execute("SELECT COUNT(*) FROM memory_items").fetchone()[0]
-        by_source = conn.execute("SELECT source, COUNT(*) as c FROM memory_items GROUP BY source").fetchall()
-        conn.close()
+        with closing(_connect()) as conn:
+            total = conn.execute("SELECT COUNT(*) FROM memory_items").fetchone()[0]
+            by_source = conn.execute("SELECT source, COUNT(*) as c FROM memory_items GROUP BY source").fetchall()
         return {"total": total, "by_source": {r["source"]: r["c"] for r in by_source}}
     except sqlite3.Error:
         return {"total": 0, "by_source": {}}

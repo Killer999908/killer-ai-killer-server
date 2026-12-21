@@ -1,8 +1,11 @@
 [tool]
 name = "date_info"
-description = "Get current date and time information."
+description = "Date and time information."
 [tool.parameters]
 type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Date string or operation."
 [tool.action]
 type = "python"
-expression = "str(input) if input else 'no input'"
+expression = "format_date(input)"

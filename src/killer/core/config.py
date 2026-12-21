@@ -1857,6 +1857,51 @@ _SETTABLE_SECTIONS = frozenset(KillerConfig.__dataclass_fields__.keys()) - {
 }
 
 
+def _resolve_config_annotation(annotation: Any, namespace: dict[str, Any]) -> Any:
+    """Resolve a string type annotation without ``eval()``.
+
+    Supports names, attributes, subscripts (``Optional[...]``, ``List[...]``),
+    tuples and ``X | Y`` unions, which covers every annotation in this module.
+    """
+    if not isinstance(annotation, str):
+        return annotation
+    import ast as _ast
+    import builtins as _builtins
+    from typing import Union
+
+    def _resolve(node: _ast.AST) -> Any:
+        if isinstance(node, _ast.Name):
+            if node.id in namespace:
+                return namespace[node.id]
+            if hasattr(_builtins, node.id):
+                return getattr(_builtins, node.id)
+            raise ValueError(f"unknown annotation name: {node.id}")
+        if isinstance(node, _ast.Constant):
+            return node.value
+        if isinstance(node, _ast.Attribute):
+            return getattr(_resolve(node.value), node.attr)
+        if isinstance(node, _ast.Subscript):
+            base = _resolve(node.value)
+            args = node.slice
+            if isinstance(args, _ast.Tuple):
+                params = tuple(_resolve(e) for e in args.elts)
+            else:
+                params = (_resolve(args),)
+            if base is Union or getattr(base, "__name__", "") == "Union":
+                return Union[params]  # type: ignore[index]
+            try:
+                return base[params if len(params) > 1 else params[0]]
+            except TypeError:
+                return base[params]
+        if isinstance(node, _ast.BinOp) and isinstance(node.op, _ast.BitOr):
+            return Union[_resolve(node.left), _resolve(node.right)]  # type: ignore[arg-type]
+        if isinstance(node, _ast.Tuple):
+            return tuple(_resolve(e) for e in node.elts)
+        raise ValueError(f"unsupported annotation node: {type(node).__name__}")
+
+    return _resolve(_ast.parse(annotation, mode="eval").body)
+
+
 def validate_config_key(dotted_key: str) -> type:
     """Validate a dotted config key and return the leaf field's Python type.
 
@@ -1904,10 +1949,9 @@ def validate_config_key(dotted_key: str) -> type:
         # Resolve the type — unwrap Optional, etc.
         fld_type = fld.type
         if isinstance(fld_type, str):
-            # Evaluate forward references in the config module namespace
-            import killer.core.config as _cfg_mod
-
-            fld_type = eval(fld_type, vars(_cfg_mod))  # noqa: S307
+            # Resolve forward references in the config module namespace
+            # without calling eval().
+            fld_type = _resolve_config_annotation(fld_type, globals())
 
         if i == len(parts) - 1:
             if contains_dataclass(fld_type):

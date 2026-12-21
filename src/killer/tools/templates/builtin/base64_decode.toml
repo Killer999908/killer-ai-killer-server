@@ -1,0 +1,11 @@
+[tool]
+name = "base64_decode"
+description = "Base64-decode input text."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Text to decode."
+[tool.action]
+type = "python"
+expression = "b64_decode(input)"

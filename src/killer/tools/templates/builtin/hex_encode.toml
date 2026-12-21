@@ -1,0 +1,11 @@
+[tool]
+name = "hex_encode"
+description = "Hex-encode input text."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Text to encode."
+[tool.action]
+type = "python"
+expression = "to_hex(input)"

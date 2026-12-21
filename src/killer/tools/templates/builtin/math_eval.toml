@@ -1,0 +1,11 @@
+[tool]
+name = "math_eval"
+description = "Evaluate a safe math expression (basic arithmetic only)."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.expression]
+type = "string"
+description = "Math expression to evaluate."
+[tool.action]
+type = "python"
+expression = "str(math_eval(expression))"

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "externalBin": ["binaries/ollama"],
+    "resources": {
+      "binaries/ollama-runtime-aarch64-pc-windows-msvc/": "ollama-runtime/"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "active": true
+    }
+  }
+}

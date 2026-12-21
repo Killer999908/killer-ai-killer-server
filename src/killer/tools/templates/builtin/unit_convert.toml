@@ -14,4 +14,4 @@ type = "string"
 description = "Target unit."
 [tool.action]
 type = "python"
-expression = "str(float(value))"
+expression = "str(round(unit_convert(value, from_unit, to_unit), 6))"

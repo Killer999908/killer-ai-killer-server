@@ -110,9 +110,19 @@ DB_PATH = get_config_dir() / "killer.db"
 _lock = threading.Lock()
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """Commit/rollback as sqlite3 does, then close the handle on exit."""
+
+    def __exit__(self, exc_type, exc, tb):  # type: ignore[override]
+        try:
+            return super().__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
+
+
 def db() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=10)
+    con = sqlite3.connect(DB_PATH, timeout=10, factory=_ClosingConnection)
     con.executescript(
         """
         CREATE TABLE IF NOT EXISTS actions (ts REAL, channel TEXT, tool TEXT, args TEXT, result TEXT);

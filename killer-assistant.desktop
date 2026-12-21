@@ -2,7 +2,7 @@
 Type=Application
 Name=Killer AI Assistant
 Comment=Start OmniRoute and Killer, then open the assistant HUD
-Exec=/home/killer/bin/killer-autostart
+Exec=/bin/sh -c 'exec "$HOME/bin/killer-autostart"'
 Terminal=false
 Hidden=false
 X-GNOME-Autostart-enabled=true

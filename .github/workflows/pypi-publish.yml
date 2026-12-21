@@ -1,0 +1,54 @@
+name: Publish Python packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  publish:
+    name: Build and publish distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Build distributions
+        run: uv build
+      - name: Validate release artifacts
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+
+          MAX_ARTIFACT_BYTES = 20 * 1024 * 1024
+          dist = Path("dist")
+          wheels = sorted(dist.glob("*.whl"))
+          sdists = sorted(dist.glob("*.tar.gz"))
+          artifacts = wheels + sdists
+
+          for artifact in artifacts:
+              size = artifact.stat().st_size
+              print(f"{artifact.name}: {size} bytes ({size / (1024 * 1024):.2f} MiB)")
+
+          errors = []
+          if not wheels or not sdists:
+              errors.append("Expected at least one wheel and one sdist in dist/")
+          for artifact in artifacts:
+              if artifact.stat().st_size > MAX_ARTIFACT_BYTES:
+                  errors.append(
+                      f"{artifact.name} is {artifact.stat().st_size} bytes and "
+                      "exceeds the 20 MiB upload budget"
+                  )
+
+          if errors:
+              for error in errors:
+                  print(error, file=sys.stderr)
+              sys.exit(1)
+          PY
+          uvx twine check --strict dist/*
+      - name: Publish to TestPyPI
+        run: uv publish --publish-url https://test.pypi.org/legacy/ --token "${{ secrets.TEST_PYPI_API_TOKEN }}"
+      - name: Publish to PyPI
+        run: uv publish --token "${{ secrets.PYPI_API_TOKEN }}"

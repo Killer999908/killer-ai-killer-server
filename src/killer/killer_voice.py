@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import os
 import re
 import threading
@@ -55,9 +56,14 @@ def warm() -> None:
     """
 
     def load() -> None:
-        import edge_tts  # noqa: F401
-        import scipy.signal  # noqa: F401
-        import soundfile  # noqa: F401
+        try:
+            import edge_tts  # noqa: F401
+            import scipy.signal  # noqa: F401
+            import soundfile  # noqa: F401
+        except Exception as exc:  # optional voice extras may be missing
+            logging.getLogger(__name__).debug(
+                "Killer voice warm-up skipped: %s", exc
+            )
 
     threading.Thread(target=load, name="killer-voice-warm", daemon=True).start()
 

@@ -1,0 +1,11 @@
+[tool]
+name = "hex_decode"
+description = "Hex-decode input text."
+[tool.parameters]
+type = "object"
+[tool.parameters.properties.input]
+type = "string"
+description = "Hex string to decode."
+[tool.action]
+type = "python"
+expression = "from_hex(input)"

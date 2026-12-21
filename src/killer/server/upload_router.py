@@ -22,6 +22,9 @@ router = APIRouter(prefix="/v1/connectors/upload", tags=["upload"])
 # ---------------------------------------------------------------------------
 
 _ALLOWED_EXTENSIONS = {".txt", ".md", ".csv", ".pdf", ".docx"}
+_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+_MAX_PASTE_CHARS = 200_000
+_MAX_FILES_PER_UPLOAD = 20
 
 
 def _chunk_text(text: str, max_chars: int = 1000) -> List[str]:
@@ -130,23 +133,28 @@ class IngestResponse(BaseModel):
 @router.post("/ingest", response_model=IngestResponse)
 async def ingest_paste(body: PasteRequest) -> IngestResponse:
     """Ingest pasted text into the knowledge store."""
+    if len(body.content) > _MAX_PASTE_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Pasted text is too large (max {_MAX_PASTE_CHARS} characters)",
+        )
     text = body.content.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Content is empty")
 
-    store = _get_store()
     doc_id = str(uuid.uuid4())
     chunks = _chunk_text(text)
 
-    for idx, chunk in enumerate(chunks):
-        store.store(
-            chunk,
-            source="upload",
-            doc_type="paste",
-            doc_id=doc_id,
-            title=body.title or "Pasted text",
-            chunk_index=idx,
-        )
+    with _get_store() as store:
+        for idx, chunk in enumerate(chunks):
+            store.store(
+                chunk,
+                source="upload",
+                doc_type="paste",
+                doc_id=doc_id,
+                title=body.title or "Pasted text",
+                chunk_index=idx,
+            )
 
     logger.info("Ingested %d chunks from pasted text (doc_id=%s)", len(chunks), doc_id)
     return IngestResponse(chunks_added=len(chunks))
@@ -158,61 +166,83 @@ async def ingest_files(
     title: Optional[str] = Form(None),
 ) -> IngestResponse:
     """Ingest uploaded files into the knowledge store."""
-    store = _get_store()
+    if len(files) > _MAX_FILES_PER_UPLOAD:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many files (max {_MAX_FILES_PER_UPLOAD} per upload)",
+        )
     total_chunks = 0
 
-    for upload in files:
-        filename = upload.filename or "untitled"
-        ext = ""
-        if "." in filename:
-            ext = "." + filename.rsplit(".", 1)[-1].lower()
+    with _get_store() as store:
+        for upload in files:
+            filename = upload.filename or "untitled"
+            ext = ""
+            if "." in filename:
+                ext = "." + filename.rsplit(".", 1)[-1].lower()
 
-        if ext not in _ALLOWED_EXTENSIONS:
-            allowed = ", ".join(sorted(_ALLOWED_EXTENSIONS))
-            raise HTTPException(
-                status_code=400,
-                detail=(f"Unsupported file type: {ext}. Allowed: {allowed}"),
-            )
+            if ext not in _ALLOWED_EXTENSIONS:
+                allowed = ", ".join(sorted(_ALLOWED_EXTENSIONS))
+                raise HTTPException(
+                    status_code=400,
+                    detail=(f"Unsupported file type: {ext}. Allowed: {allowed}"),
+                )
 
-        data = await upload.read()
+            data = await upload.read(_MAX_UPLOAD_BYTES + 1)
+            if len(data) > _MAX_UPLOAD_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=(
+                        f"File {filename} is too large "
+                        f"(max {_MAX_UPLOAD_BYTES // (1024 * 1024)} MiB)"
+                    ),
+                )
 
-        # Parse content based on extension
-        if ext in (".txt", ".md", ".csv"):
+            # Parse content based on extension
             try:
-                text = data.decode("utf-8")
-            except UnicodeDecodeError:
-                text = data.decode("latin-1")
-        elif ext == ".pdf":
-            text = _extract_text_from_pdf(data)
-        elif ext == ".docx":
-            text = _extract_text_from_docx(data)
-        else:
-            continue
+                if ext in (".txt", ".md", ".csv"):
+                    try:
+                        text = data.decode("utf-8")
+                    except UnicodeDecodeError:
+                        text = data.decode("latin-1")
+                elif ext == ".pdf":
+                    text = _extract_text_from_pdf(data)
+                elif ext == ".docx":
+                    text = _extract_text_from_docx(data)
+                else:
+                    continue
+            except HTTPException:
+                raise
+            except Exception as exc:
+                logger.warning("Could not parse uploaded file %s: %s", filename, exc)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Could not read file {filename}: malformed or unsupported content",
+                ) from exc
 
-        text = text.strip()
-        if not text:
-            continue
+            text = text.strip()
+            if not text:
+                continue
 
-        doc_id = str(uuid.uuid4())
-        doc_title = title or filename
-        chunks = _chunk_text(text)
+            doc_id = str(uuid.uuid4())
+            doc_title = title or filename
+            chunks = _chunk_text(text)
 
-        for idx, chunk in enumerate(chunks):
-            store.store(
-                chunk,
-                source="upload",
-                doc_type=ext.lstrip("."),
-                doc_id=doc_id,
-                title=doc_title,
-                chunk_index=idx,
+            for idx, chunk in enumerate(chunks):
+                store.store(
+                    chunk,
+                    source="upload",
+                    doc_type=ext.lstrip("."),
+                    doc_id=doc_id,
+                    title=doc_title,
+                    chunk_index=idx,
+                )
+
+            total_chunks += len(chunks)
+            logger.info(
+                "Ingested %d chunks from file %s (doc_id=%s)",
+                len(chunks),
+                filename,
+                doc_id,
             )
-
-        total_chunks += len(chunks)
-        logger.info(
-            "Ingested %d chunks from file %s (doc_id=%s)",
-            len(chunks),
-            filename,
-            doc_id,
-        )
 
     return IngestResponse(chunks_added=total_chunks)
